@@ -11,9 +11,11 @@ public final class MemoryCleaner {
     public private(set) var lastRun: Date?
 
     @ObservationIgnored private let helper: HelperManager
+    @ObservationIgnored private let sampler: MemorySampler
 
-    public init(helper: HelperManager) {
+    public init(helper: HelperManager, sampler: MemorySampler = MemorySampler()) {
         self.helper = helper
+        self.sampler = sampler
     }
 
     /// - Parameter interactive: allows an admin prompt when the helper is
@@ -24,7 +26,6 @@ public final class MemoryCleaner {
         running = true
         defer { running = false }
 
-        let sampler = MemorySampler()
         let before = sampler.sample()
         do {
             if helper.isReady {

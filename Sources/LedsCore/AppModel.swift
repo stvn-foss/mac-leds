@@ -29,7 +29,7 @@ public final class AppModel {
     // plugin that `@State` needs on the macOS 27 SDK.
     public var showCleanupInPopover = false
     public var settingsTab: SettingsTab = .general
-    public private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
+    public private(set) var launchAtLogin = SystemHooks.loginItem.isEnabled()
     public var launchAtLoginError: String?
 
     /// True while the temperature trigger holds the fans in its mode.
@@ -63,12 +63,12 @@ public final class AppModel {
 
     public func setLaunchAtLogin(_ enabled: Bool) {
         do {
-            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            try SystemHooks.loginItem.setEnabled(enabled)
             launchAtLoginError = nil
         } catch {
             launchAtLoginError = error.localizedDescription
         }
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        launchAtLogin = SystemHooks.loginItem.isEnabled()
     }
 
     private func log(_ message: String) {

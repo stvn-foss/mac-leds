@@ -4,6 +4,10 @@ import Foundation
 // Minimal check runner. Each check is one behavior, arranged/acted/asserted
 // inline; the process exits non-zero if any check fails.
 
+// Fake helper sockets may write to peers that already closed; report EPIPE
+// instead of letting SIGPIPE kill the run.
+signal(SIGPIPE, SIG_IGN)
+
 nonisolated(unsafe) var failures = 0
 nonisolated(unsafe) var passed = 0
 
@@ -322,6 +326,7 @@ runFormatChecks()
 runAppValueChecks()
 runPreferencesChecks()
 runSamplerChecks()
+runHelperClientChecks()
 runHelperDaemonChecks()
 
 print("\n\(passed) passed, \(failures) failed")

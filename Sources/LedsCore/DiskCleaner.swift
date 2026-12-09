@@ -69,16 +69,7 @@ public final class DiskCleaner {
 
     /// Finder empties the Trash even when this app cannot read ~/.Trash.
     private func emptyTrash() async -> Bool {
-        await Task.detached {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            p.arguments = ["-e", "tell application \"Finder\" to empty trash"]
-            p.standardOutput = Pipe()
-            p.standardError = Pipe()
-            do { try p.run() } catch { return false }
-            p.waitUntilExit()
-            return p.terminationStatus == 0
-        }.value
+        await SystemHooks.appleScript("tell application \"Finder\" to empty trash")?.status == 0
     }
 
     // MARK: - File system work (off main actor)
@@ -110,7 +101,7 @@ public enum DockerCLI {
         // Never touch a real Docker engine while tests redirect cleanup.
         guard CleanupCategory.overrideRoot == nil else { return nil }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let candidates = [
+        let candidates = SystemHooks.dockerCandidates ?? [
             "/usr/local/bin/docker",
             "/opt/homebrew/bin/docker",
             "\(home)/.docker/bin/docker",
@@ -139,7 +130,7 @@ public enum DockerCLI {
         return (max(0, before - after), failed)
     }
 
-    /// Runs the CLI with a 30 s limit; nil on launch failure, timeout or
+    /// Runs the CLI with a time limit (30 s by default); nil on launch failure, timeout or
     /// non-zero exit (for example when the Docker engine is not running).
     private static func run(_ docker: URL, _ arguments: [String]) -> String? {
         let p = Process()
@@ -159,7 +150,7 @@ public enum DockerCLI {
         let collected = OutputBox()
         let reader = Thread { collected.data = out.fileHandleForReading.readDataToEndOfFile() }
         reader.start()
-        let deadline = Date().addingTimeInterval(30)
+        let deadline = Date().addingTimeInterval(SystemHooks.dockerTimeout)
         while p.isRunning, Date() < deadline { usleep(50_000) }
         if p.isRunning { p.terminate(); p.waitUntilExit(); return nil }
         while !reader.isFinished { usleep(10_000) }

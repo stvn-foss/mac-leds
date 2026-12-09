@@ -50,9 +50,9 @@ public final class FanController {
 
     /// Called every sample; pings the helper so its watchdog does not
     /// revert a manual mode while the app is alive.
-    public func heartbeat() {
-        guard mode != .auto, helper.isReady, Date().timeIntervalSince(lastHeartbeat) > 10 else { return }
-        lastHeartbeat = Date()
+    public func heartbeat(now: Date = Date()) {
+        guard mode != .auto, helper.isReady, now.timeIntervalSince(lastHeartbeat) > 10 else { return }
+        lastHeartbeat = now
         Task { _ = try? await helper.send(.ping, timeout: 2) }
     }
 

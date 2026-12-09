@@ -4,8 +4,15 @@ import Observation
 
 /// Blocking Unix-socket client for LedsHelper. Call off the main thread.
 public enum HelperSocket {
-    public static func send(_ command: HelperCommand, timeout: Int = 5) throws -> String {
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    /// - Parameters:
+    ///   - makeSocket: injected so the checks can simulate socket() failing.
+    ///   - writeBytes: injected so the checks can simulate a short write.
+    public static func send(
+        _ command: HelperCommand, timeout: Int = 5,
+        makeSocket: () -> Int32 = { socket(AF_UNIX, SOCK_STREAM, 0) },
+        writeBytes: (Int32, [UInt8]) -> Int = { fd, bytes in bytes.withUnsafeBufferPointer { write(fd, $0.baseAddress, $0.count) } }
+    ) throws -> String {
+        let fd = makeSocket()
         guard fd >= 0 else { throw HelperError.io("socket() errno \(errno)") }
         defer { close(fd) }
 
@@ -28,7 +35,7 @@ public enum HelperSocket {
         guard connected == 0 else { throw HelperError.notRunning }
 
         let line = Array((command.line + "\n").utf8)
-        guard line.withUnsafeBufferPointer({ write(fd, $0.baseAddress, $0.count) }) == line.count else {
+        guard writeBytes(fd, line) == line.count else {
             throw HelperError.io("write errno \(errno)")
         }
         var buffer = [UInt8](repeating: 0, count: 512)
@@ -60,7 +67,7 @@ public final class HelperManager {
             let result = await Task.detached { () -> HelperState in
                 do {
                     let reply = try HelperSocket.send(.ping, timeout: 2)
-                    let version = Int(reply.split(separator: " ").last ?? "") ?? 0
+                    let version = reply.split(separator: " ").last.flatMap { Int($0) } ?? 0
                     return version == HelperConstants.version ? .running : .outdated(installed: version)
                 } catch {
                     return .notInstalled
@@ -76,7 +83,7 @@ public final class HelperManager {
 
     /// Helper binary shipped inside the app bundle.
     private var bundledHelper: URL {
-        Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/LedsHelper")
+        SystemHooks.bundledHelper ?? Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/LedsHelper")
     }
 
     public func install() async {
@@ -137,26 +144,22 @@ public final class HelperManager {
 
 /// Runs a shell command as root through the standard macOS admin prompt.
 public enum AdminShell {
-    public static func run(_ command: String, prompt: String) async throws {
+    /// AppleScript that runs `command` as root after asking with `prompt`.
+    static func source(_ command: String, prompt: String) -> String {
         let escaped = command
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         let promptEscaped = prompt.replacingOccurrences(of: "\"", with: "\\\"")
-        let source = "do shell script \"\(escaped)\" with prompt \"\(promptEscaped)\" with administrator privileges"
-        try await Task.detached {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            p.arguments = ["-e", source]
-            let err = Pipe()
-            p.standardError = err
-            p.standardOutput = Pipe()
-            try p.run()
-            p.waitUntilExit()
-            guard p.terminationStatus == 0 else {
-                let message = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-                if message.contains("-128") { throw HelperError.installFailed("Cancelled.") }
-                throw HelperError.installFailed(message.trimmingCharacters(in: .whitespacesAndNewlines))
-            }
-        }.value
+        return "do shell script \"\(escaped)\" with prompt \"\(promptEscaped)\" with administrator privileges"
+    }
+
+    public static func run(_ command: String, prompt: String) async throws {
+        guard let result = await SystemHooks.appleScript(source(command, prompt: prompt)) else {
+            throw HelperError.installFailed("Could not run osascript.")
+        }
+        guard result.status == 0 else {
+            if result.stderr.contains("-128") { throw HelperError.installFailed("Cancelled.") }
+            throw HelperError.installFailed(result.stderr.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
     }
 }

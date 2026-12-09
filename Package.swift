@@ -11,7 +11,7 @@ let package = Package(
     targets: [
         .target(
             name: "LedsCore",
-            linkerSettings: [.linkedFramework("IOKit")]
+            linkerSettings: [.linkedFramework("IOKit"), .linkedFramework("ServiceManagement")]
         ),
         .executableTarget(
             name: "LedsHelper",
