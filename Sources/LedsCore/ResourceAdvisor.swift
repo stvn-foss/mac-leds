@@ -80,7 +80,7 @@ public struct ResourceAdvisor: Sendable {
             if Self.vmMarkers.contains(where: { app.name.localizedCaseInsensitiveContains($0) }), app.footprint >= t.vmBytes {
                 advice.append(Advice(
                     kind: .virtualMachine, severity: .warning, app: app.name, leadPid: app.leadPid,
-                    finding: "\(app.name) holds \(Format.memory(app.footprint)) for its VM.",
+                    finding: "\(Self.vmLabel(app.name)) holds \(Format.memory(app.footprint)).",
                     suggestion: "A VM reserves its memory up front, even when idle. Lower its memory limit, or quit it when not in use."
                 ))
             }
@@ -134,6 +134,12 @@ public struct ResourceAdvisor: Sendable {
         return Advice(kind: .memoryGrowth, severity: .warning, app: app.name, leadPid: app.leadPid,
                       finding: "\(app.name) grew by \(Format.memory(grew)) in \(Self.duration(now.timeIntervalSince(first.0))), to \(Format.memory(app.footprint)).",
                       suggestion: "Memory that only goes up can be a leak. Restart the app to get it back.")
+    }
+
+    /// Apple's Virtualization framework runs every VM (Docker, OrbStack,
+    /// UTM, sandboxes) in one XPC service whose name says nothing to users.
+    static func vmLabel(_ name: String) -> String {
+        name.hasPrefix("com.apple.Virtualization") ? "A virtual machine (Docker, OrbStack, UTM or similar)" : "\(name)'s virtual machine"
     }
 
     static func duration(_ seconds: TimeInterval) -> String {

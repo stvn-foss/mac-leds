@@ -34,6 +34,8 @@ public final class AppModel {
     // View state lives here: the CLT toolchain lacks the SwiftUI macro
     // plugin that `@State` needs on the macOS 27 SDK.
     public var showCleanupInPopover = false
+    /// Top consumers list: false sorts by CPU, true by memory.
+    public var sortProcessesByMemory = false
     public var settingsTab: SettingsTab = .general
     public private(set) var launchAtLogin = SystemHooks.loginItem.isEnabled()
     public var launchAtLoginError: String?

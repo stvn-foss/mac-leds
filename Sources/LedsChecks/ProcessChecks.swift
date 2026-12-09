@@ -127,3 +127,10 @@ func runAdvisorChecks() {
         return a.map(\.severity) == [.warning, .info]
     }
 }
+
+func runAdvisorLabelChecks() {
+    check("advisor: Apple's VM service gets a readable label") {
+        ResourceAdvisor.vmLabel("com.apple.Virtualization.VirtualMachine").hasPrefix("A virtual machine")
+    }
+    check("advisor: a named VM app keeps its name") { ResourceAdvisor.vmLabel("Docker") == "Docker's virtual machine" }
+}

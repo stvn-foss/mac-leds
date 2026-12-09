@@ -14,6 +14,7 @@ struct PopoverView: View {
             DiskSection()
             NetworkSection()
             SensorsSection()
+            ProcessesSection()
             QuickActions()
         }
         .padding(10)

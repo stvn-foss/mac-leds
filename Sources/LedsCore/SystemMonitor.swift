@@ -14,6 +14,14 @@ public final class SystemMonitor {
     public private(set) var temperatures = TemperatureReading()
     public private(set) var fans: [FanInfo] = []
     public private(set) var smcAvailable = false
+    /// Per-app usage, busiest first, and what the advisor makes of it.
+    public private(set) var apps: [AppUsage] = []
+    public private(set) var advice: [Advice] = []
+
+    /// True while the popover shows the process list: processes are then
+    /// read every tick instead of every `backgroundProcessInterval`.
+    public var detailedProcesses = false
+    @ObservationIgnored public var backgroundProcessInterval: TimeInterval = 10
 
     public private(set) var cpuHistory = History()
     public private(set) var memoryHistory = History()
@@ -34,6 +42,9 @@ public final class SystemMonitor {
     @ObservationIgnored private let memorySampler = MemorySampler()
     @ObservationIgnored private let diskSampler = DiskSampler()
     @ObservationIgnored private let networkSampler = NetworkSampler()
+    @ObservationIgnored private let processSampler = ProcessSampler()
+    @ObservationIgnored private var advisor = ResourceAdvisor()
+    @ObservationIgnored private var lastProcessSample = Date.distantPast
     @ObservationIgnored private var smc: SMC?
     @ObservationIgnored private var temperatureReader: TemperatureReader?
     @ObservationIgnored private var timer: Timer?
@@ -76,6 +87,10 @@ public final class SystemMonitor {
         let reader = temperatureReader
         let cpuSampler = cpuSampler, memorySampler = memorySampler
         let diskSampler = diskSampler, networkSampler = networkSampler
+        let now = Date()
+        let readProcesses = detailedProcesses || now.timeIntervalSince(lastProcessSample) >= backgroundProcessInterval
+        if readProcesses { lastProcessSample = now }
+        let processSampler = processSampler
         queue.async { [weak self] in
             let cpu = cpuSampler.sample()
             let memory = memorySampler.sample()
@@ -83,6 +98,7 @@ public final class SystemMonitor {
             let network = networkSampler.sample()
             let temps = reader?.read(includeAllSensors: includeAll) ?? TemperatureReading()
             let fans = fanSource?() ?? smc?.fans() ?? []
+            let apps = readProcesses ? processSampler.sample() : nil
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.cpu = cpu
@@ -91,6 +107,10 @@ public final class SystemMonitor {
                 self.network = network
                 self.temperatures = temps
                 self.fans = fans
+                if let apps {
+                    self.apps = apps
+                    self.advice = self.advisor.update(apps: apps, memory: memory, now: now)
+                }
                 self.cpuHistory.append(cpu.total)
                 self.memoryHistory.append(memory.usedFraction)
                 self.downHistory.append(network.downRate)

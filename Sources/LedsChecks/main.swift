@@ -400,6 +400,7 @@ runSimulatedFanChecks()
 runHelperDaemonChecks()
 runProcessChecks()
 runAdvisorChecks()
+runAdvisorLabelChecks()
 
 print("\n\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

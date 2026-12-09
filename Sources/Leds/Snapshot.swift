@@ -15,6 +15,9 @@ enum Snapshot {
 
     static func run(model: AppModel, into dir: URL) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // Offscreen renders never fire onAppear; sample processes every
+        // tick so the top-consumers list has CPU deltas by render time.
+        model.monitor.detailedProcesses = true
         Task { @MainActor in
             await model.diskCleaner.scan()
             try? await Task.sleep(for: .seconds(4))
