@@ -5,12 +5,16 @@ let package = Package(
     name: "Leds",
     platforms: [.macOS(.v14)],
     products: [
-        .library(name: "LedsCore", targets: ["LedsCore"]),
+        .executable(name: "LedsHelper", targets: ["LedsHelper"]),
     ],
     targets: [
         .target(
             name: "LedsCore",
             linkerSettings: [.linkedFramework("IOKit")]
+        ),
+        .executableTarget(
+            name: "LedsHelper",
+            dependencies: ["LedsCore"]
         ),
     ]
 )
