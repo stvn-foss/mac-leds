@@ -1,0 +1,58 @@
+import Foundation
+
+/// Line-based protocol between the app and the root helper daemon.
+/// The vocabulary is deliberately closed: the daemon never executes
+/// arbitrary input, only these commands with numeric arguments.
+public enum HelperCommand: Equatable, Sendable {
+    case ping
+    case fanSet(id: Int, rpm: Double)
+    case fanAuto(id: Int)
+    case fanAutoAll
+    case purge
+
+    public var line: String {
+        switch self {
+        case .ping: return "PING"
+        case .fanSet(let id, let rpm): return "FAN_SET \(id) \(Int(rpm.rounded()))"
+        case .fanAuto(let id): return "FAN_AUTO \(id)"
+        case .fanAutoAll: return "FAN_AUTO_ALL"
+        case .purge: return "PURGE"
+        }
+    }
+
+    public init?(line: String) {
+        let parts = line.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").map(String.init)
+        guard let verb = parts.first else { return nil }
+        switch (verb, parts.count) {
+        case ("PING", 1): self = .ping
+        case ("FAN_AUTO_ALL", 1): self = .fanAutoAll
+        case ("PURGE", 1): self = .purge
+        case ("FAN_AUTO", 2):
+            guard let id = Int(parts[1]), (0..<16).contains(id) else { return nil }
+            self = .fanAuto(id: id)
+        case ("FAN_SET", 3):
+            guard let id = Int(parts[1]), (0..<16).contains(id),
+                  let rpm = Double(parts[2]), rpm.isFinite, (0...20_000).contains(rpm) else { return nil }
+            self = .fanSet(id: id, rpm: rpm)
+        default:
+            return nil
+        }
+    }
+}
+
+public enum HelperConstants {
+    public static let label = "com.leds.helper"
+    /// Bumped whenever the daemon's behavior changes so the app can offer a reinstall.
+    public static let version = 2
+    public static let defaultSocketPath = "/var/run/com.leds.helper.sock"
+    /// `LEDS_HELPER_SOCKET` exists only for testing the daemon unprivileged;
+    /// launchd starts the real daemon with an empty environment.
+    public static var socketPath: String {
+        ProcessInfo.processInfo.environment["LEDS_HELPER_SOCKET"] ?? defaultSocketPath
+    }
+    public static let installedBinary = "/Library/PrivilegedHelperTools/com.leds.helper"
+    public static let launchdPlist = "/Library/LaunchDaemons/com.leds.helper.plist"
+    /// Manual fan modes revert to firmware control when the app stops
+    /// checking in for this long (crash, force quit).
+    public static let watchdogSeconds: TimeInterval = 45
+}

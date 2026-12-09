@@ -1,0 +1,69 @@
+import Foundation
+
+/// Pure decision functions for automatic cleanup, kept apart from the UI
+/// model so their thresholds and cooldowns can be checked directly.
+public enum AutomationRules {
+    public struct MemoryInput: Sendable {
+        public var enabled: Bool
+        public var helperReady: Bool
+        public var alreadyRunning: Bool
+        public var lastRun: Date
+        public var cooldown: TimeInterval
+        /// true = trigger on pressure Warning/Critical, false = on used %.
+        public var triggerOnPressure: Bool
+        /// Kernel level: 1 normal, 2 warning, 4 critical.
+        public var pressureLevel: Int
+        public var usedPercent: Double
+        public var thresholdPercent: Double
+
+        public init(enabled: Bool, helperReady: Bool, alreadyRunning: Bool, lastRun: Date, cooldown: TimeInterval,
+                    triggerOnPressure: Bool, pressureLevel: Int, usedPercent: Double, thresholdPercent: Double) {
+            self.enabled = enabled
+            self.helperReady = helperReady
+            self.alreadyRunning = alreadyRunning
+            self.lastRun = lastRun
+            self.cooldown = cooldown
+            self.triggerOnPressure = triggerOnPressure
+            self.pressureLevel = pressureLevel
+            self.usedPercent = usedPercent
+            self.thresholdPercent = thresholdPercent
+        }
+    }
+
+    public static func shouldCleanMemory(_ i: MemoryInput, now: Date = Date()) -> Bool {
+        guard i.enabled, i.helperReady, !i.alreadyRunning, now.timeIntervalSince(i.lastRun) >= i.cooldown else { return false }
+        return i.triggerOnPressure ? i.pressureLevel > 1 : i.usedPercent >= i.thresholdPercent
+    }
+
+    /// Disk cleanup runs at most this often, so a cleanup that cannot get
+    /// above the threshold does not churn caches continuously.
+    public static let diskCooldown: TimeInterval = 6 * 3600
+
+    public struct DiskInput: Sendable {
+        public var enabled: Bool
+        public var alreadyRunning: Bool
+        public var hasCategories: Bool
+        public var totalBytes: Int64
+        public var availableBytes: Int64
+        public var thresholdGB: Double
+        public var lastRun: Date
+
+        public init(enabled: Bool, alreadyRunning: Bool, hasCategories: Bool, totalBytes: Int64,
+                    availableBytes: Int64, thresholdGB: Double, lastRun: Date) {
+            self.enabled = enabled
+            self.alreadyRunning = alreadyRunning
+            self.hasCategories = hasCategories
+            self.totalBytes = totalBytes
+            self.availableBytes = availableBytes
+            self.thresholdGB = thresholdGB
+            self.lastRun = lastRun
+        }
+    }
+
+    public static func shouldCleanDisk(_ i: DiskInput, now: Date = Date()) -> Bool {
+        // totalBytes == 0 means capacity has not been read yet; never act on that.
+        guard i.enabled, !i.alreadyRunning, i.hasCategories, i.totalBytes > 0 else { return false }
+        guard Double(i.availableBytes) < i.thresholdGB * 1_000_000_000 else { return false }
+        return now.timeIntervalSince(i.lastRun) >= diskCooldown
+    }
+}
