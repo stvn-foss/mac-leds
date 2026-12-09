@@ -8,14 +8,25 @@ import IOKit
 /// Usage is the delta of per-core tick counters between two samples, the
 /// same source Activity Monitor uses.
 public final class CPUSampler: @unchecked Sendable {
+    /// host_processor_info(PROCESSOR_CPU_LOAD_INFO); injected so the checks can make it fail.
+    typealias ProcessorInfo = (inout natural_t, inout processor_info_array_t?, inout mach_msg_type_number_t) -> kern_return_t
+
     private var previous: [[UInt32]] = []
+    private let processorInfo: ProcessorInfo
+
+    public convenience init() {
+        self.init { host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &$0, &$1, &$2) }
+    }
+
+    init(processorInfo: @escaping ProcessorInfo) {
+        self.processorInfo = processorInfo
+    }
 
     public func sample() -> CPUSample {
         var cpuCount: natural_t = 0
         var info: processor_info_array_t?
         var infoCount: mach_msg_type_number_t = 0
-        guard host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &cpuCount, &info, &infoCount) == KERN_SUCCESS,
-              let info else { return CPUSample() }
+        guard processorInfo(&cpuCount, &info, &infoCount) == KERN_SUCCESS, let info else { return CPUSample() }
         defer {
             vm_deallocate(mach_task_self_, vm_address_t(bitPattern: info), vm_size_t(Int(infoCount) * MemoryLayout<integer_t>.stride))
         }
@@ -49,14 +60,36 @@ public final class MemorySampler: @unchecked Sendable {
         return size
     }()
 
+    /// host_statistics64(HOST_VM_INFO64) and sysctlbyname; injected so the
+    /// checks can drive failures and unusual page counts.
+    typealias VMStatistics = (inout vm_statistics64) -> kern_return_t
+    typealias SysctlByName = (String, UnsafeMutableRawPointer, inout Int) -> Int32
+
+    private let vmStatistics: VMStatistics
+    private let sysctlByName: SysctlByName
+
+    public convenience init() {
+        self.init(
+            vmStatistics: { stats in
+                var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
+                return withUnsafeMutablePointer(to: &stats) {
+                    $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                        host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
+                    }
+                }
+            },
+            sysctlByName: { name, value, len in sysctlbyname(name, value, &len, nil, 0) }
+        )
+    }
+
+    init(vmStatistics: @escaping VMStatistics, sysctlByName: @escaping SysctlByName) {
+        self.vmStatistics = vmStatistics
+        self.sysctlByName = sysctlByName
+    }
+
     public func sample() -> MemorySample {
         var stats = vm_statistics64()
-        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
-        let kr = withUnsafeMutablePointer(to: &stats) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
-            }
-        }
+        let kr = vmStatistics(&stats)
         var s = MemorySample()
         s.total = total
         guard kr == KERN_SUCCESS else { return s }
@@ -71,13 +104,13 @@ public final class MemorySampler: @unchecked Sendable {
 
         var swap = xsw_usage()
         var len = MemoryLayout<xsw_usage>.size
-        if sysctlbyname("vm.swapusage", &swap, &len, nil, 0) == 0 {
+        if sysctlByName("vm.swapusage", &swap, &len) == 0 {
             s.swapUsed = swap.xsu_used
             s.swapTotal = swap.xsu_total
         }
         var level: Int32 = 1
         len = MemoryLayout<Int32>.size
-        if sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &len, nil, 0) == 0 {
+        if sysctlByName("kern.memorystatus_vm_pressure_level", &level, &len) == 0 {
             s.pressure = MemoryPressure(rawValue: Int(level)) ?? .normal
         }
         return s
@@ -113,25 +146,31 @@ public final class DiskSampler: @unchecked Sendable {
     public func refreshCapacityNow() { lastCapacityCheck = 0 }
 
     /// "Important usage" includes purgeable space, which is what Finder reports as available.
-    public static func volumeCapacity() -> (total: Int64, available: Int64) {
-        let url = URL(fileURLWithPath: "/")
+    public static func volumeCapacity(of url: URL = URL(fileURLWithPath: "/")) -> (total: Int64, available: Int64) {
         let values = try? url.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey])
         return (Int64(values?.volumeTotalCapacity ?? 0), values?.volumeAvailableCapacityForImportantUsage ?? 0)
     }
 
-    private static func ioCounters() -> (read: UInt64, write: UInt64) {
+    /// Byte counters from an IOBlockStorageDriver "Statistics" dictionary.
+    static func byteCounts(_ stats: [String: Any]) -> (read: UInt64, write: UInt64) {
+        ((stats["Bytes (Read)"] as? NSNumber)?.uint64Value ?? 0, (stats["Bytes (Write)"] as? NSNumber)?.uint64Value ?? 0)
+    }
+
+    /// Parameters exist for the checks: a nil class makes the lookup fail.
+    static func ioCounters(serviceClass: String? = "IOBlockStorageDriver", property: String = "Statistics") -> (read: UInt64, write: UInt64) {
         var iterator: io_iterator_t = 0
-        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOBlockStorageDriver"), &iterator) == KERN_SUCCESS else {
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, serviceClass.flatMap { IOServiceMatching($0) }, &iterator) == KERN_SUCCESS else {
             return (0, 0)
         }
         defer { IOObjectRelease(iterator) }
         var read: UInt64 = 0, write: UInt64 = 0
         var entry = IOIteratorNext(iterator)
         while entry != 0 {
-            if let stats = IORegistryEntryCreateCFProperty(entry, "Statistics" as CFString, kCFAllocatorDefault, 0)?
+            if let stats = IORegistryEntryCreateCFProperty(entry, property as CFString, kCFAllocatorDefault, 0)?
                 .takeRetainedValue() as? [String: Any] {
-                read &+= (stats["Bytes (Read)"] as? NSNumber)?.uint64Value ?? 0
-                write &+= (stats["Bytes (Write)"] as? NSNumber)?.uint64Value ?? 0
+                let bytes = byteCounts(stats)
+                read &+= bytes.read
+                write &+= bytes.write
             }
             IOObjectRelease(entry)
             entry = IOIteratorNext(iterator)
@@ -166,9 +205,14 @@ public final class NetworkSampler: @unchecked Sendable {
         return s
     }
 
-    private static func counters() -> (down: UInt64, up: UInt64, names: [String]) {
-        guard let list = if_nameindex() else { return (0, 0, []) }
-        defer { if_freenameindex(list) }
+    /// if_nameindex/if_freenameindex are injected so the checks can supply
+    /// a failing call, unnamed entries and interfaces the sysctl rejects.
+    static func counters(
+        nameIndex: () -> UnsafeMutablePointer<if_nameindex>? = { if_nameindex() },
+        free: (UnsafeMutablePointer<if_nameindex>) -> Void = { if_freenameindex($0) }
+    ) -> (down: UInt64, up: UInt64, names: [String]) {
+        guard let list = nameIndex() else { return (0, 0, []) }
+        defer { free(list) }
         var down: UInt64 = 0, up: UInt64 = 0
         var names: [String] = []
         var i = 0

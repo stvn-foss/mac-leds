@@ -321,6 +321,7 @@ runCoreCoverageChecks()
 runFormatChecks()
 runAppValueChecks()
 runPreferencesChecks()
+runSamplerChecks()
 runHelperDaemonChecks()
 
 print("\n\(passed) passed, \(failures) failed")
