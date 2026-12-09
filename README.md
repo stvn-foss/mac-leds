@@ -77,6 +77,8 @@ UI interaction test: shows the real dropdown and Settings views and presses thei
 LEDS_CLEANUP_ROOT=/tmp/leds-scratch dist/Leds.app/Contents/MacOS/Leds --uitest
 ```
 
+`scripts/uitest.sh` seeds a scratch cleanup folder and runs `--uitest safe`, which also visits every Settings tab, the fan and custom-speed controls without the helper, and the automatic memory and per-category disk toggles. Safe mode skips the launch-at-login toggle, and Free up RAM when the helper is absent (admin prompt). With the helper installed, the fan steps still force Boost/Max on the real fans before restoring Auto.
+
 ```bash
 swift run LedsHelper probe
 ```

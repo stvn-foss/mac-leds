@@ -393,6 +393,7 @@ private struct CleanupTab: View {
                             if on { prefs.autoDiskCategories.insert(c) } else { prefs.autoDiskCategories.remove(c) }
                         }
                     ))
+                    .accessibilityLabel("Automatically clean \(c.title)")
                     .disabled(!prefs.autoDiskClean)
                 }
             }

@@ -10,6 +10,9 @@ import SwiftUI
 @MainActor
 enum UITest {
     static var requested: Bool { CommandLine.arguments.contains("--uitest") }
+    /// `--uitest safe` skips steps with effects outside the app: the launch-at-login
+    /// toggle and Free up RAM without the helper (which shows an admin prompt).
+    static var safe: Bool { CommandLine.arguments.contains("safe") }
     private static var failures = 0
     private static var windows: [NSWindow] = []
 
@@ -108,15 +111,24 @@ enum UITest {
             }
 
             await menuBarLabelUpdates(model: model)
-            await dropdownFans(popover, model: model)
-            await dropdownRAM(popover, model: model)
+            if model.helper.isReady {
+                await dropdownFans(popover, model: model)
+            } else {
+                await dropdownFansWithoutHelper(popover, model: model)
+            }
+            if safe && !model.helper.isReady {
+                print("SKIP dropdown Free up RAM: helper not installed, would show an admin prompt (safe mode)")
+            } else {
+                await dropdownRAM(popover, model: model)
+            }
             await dropdownDisk(popover, model: model)
             await settingsControls(model: model)
+            await settingsTabsAndOptions(model: model)
             await settingsButton(popover)
 
             print("UITEST \(failures == 0 ? "OK" : "FAILED (\(failures))")")
             fflush(stdout)
-            NSApp.terminate(nil)
+            quitButton(popover)
         }
     }
 
@@ -274,14 +286,11 @@ enum UITest {
 
         press(w, role: .button, "General")
         try? await Task.sleep(for: .seconds(1))
-        let wasOn = model.launchAtLogin
-        let pressed = press(w, role: .checkBox, "Launch at login")
-        let flipped = await wait(5) { model.launchAtLogin != wasOn }
-        let statusWhileOn = model.launchAtLogin
-        press(w, role: .checkBox, "Launch at login")
-        let back = await wait(5) { model.launchAtLogin == wasOn }
-        report(pressed && flipped && back, "Settings › General › Launch at login toggle",
-               "turned \(statusWhileOn ? "on" : "off") then back to \(wasOn ? "on" : "off")\(model.launchAtLoginError.map { " error: \($0)" } ?? "")")
+        if safe {
+            print("SKIP Settings › General › Launch at login toggle: changes login items (safe mode)")
+        } else {
+            await launchAtLoginToggle(w, model: model)
+        }
 
         press(w, role: .button, "Cleanup")
         try? await Task.sleep(for: .seconds(2))
@@ -313,5 +322,83 @@ enum UITest {
         let stopped = await wait(15) { !model.monitor.includeAllSensors && model.monitor.temperatures.sensors.isEmpty }
         report(!allBefore && summaryOnly && sensorsPressed && listed && stopped, "Settings › Sensors › Monitor all sensors",
                "default off with summary only; on → \(count) sensors read; off → summary only again")
+    }
+
+    private static func launchAtLoginToggle(_ w: NSWindow, model: AppModel) async {
+        let wasOn = model.launchAtLogin
+        let pressed = press(w, role: .checkBox, "Launch at login")
+        let flipped = await wait(5) { model.launchAtLogin != wasOn }
+        let statusWhileOn = model.launchAtLogin
+        press(w, role: .checkBox, "Launch at login")
+        let back = await wait(5) { model.launchAtLogin == wasOn }
+        report(pressed && flipped && back, "Settings › General › Launch at login toggle",
+               "turned \(statusWhileOn ? "on" : "off") then back to \(wasOn ? "on" : "off")\(model.launchAtLoginError.map { " error: \($0)" } ?? "")")
+    }
+
+    /// Without the helper every fan mode must fail visibly and leave the mode on Auto.
+    private static func dropdownFansWithoutHelper(_ w: NSWindow, model: AppModel) async {
+        let pressed = press(w, role: .radioButton, "Boost")
+        let errored = await wait(5) { model.fans.lastError != nil }
+        report(pressed && errored && model.fans.mode == .auto, "dropdown Fans → Boost without helper",
+               model.fans.lastError ?? "no error")
+    }
+
+    /// Visits every Settings tab through the tab bar and exercises options that
+    /// only touch this app's preferences, restoring each one.
+    private static func settingsTabsAndOptions(model: AppModel) async {
+        let p = model.preferences
+        let w = show(SettingsView().environment(model), title: "UITest Settings Options", at: NSPoint(x: 520, y: 120))
+        try? await Task.sleep(for: .seconds(1))
+
+        var visited: [SettingsTab] = []
+        let tabs: [(String, SettingsTab)] = [("Fans", .fans), ("Cleanup", .cleanup), ("Sensors", .sensors), ("Menu Bar", .menuBar), ("General", .general)]
+        for (label, tab) in tabs {
+            press(w, role: .button, label)
+            if await wait(3, until: { model.settingsTab == tab }) { visited.append(tab) }
+        }
+        report(visited.count == tabs.count, "Settings › every tab opens", visited.map(\.rawValue).joined(separator: ", "))
+
+        press(w, role: .button, "Fans")
+        try? await Task.sleep(for: .seconds(1))
+        if !model.monitor.fans.isEmpty, !model.helper.isReady {
+            model.fans.lastError = nil
+            let applied = press(w, role: .button, "Apply Custom Speed")
+            let errored = await wait(5) { model.fans.lastError != nil }
+            report(applied && errored && model.fans.mode == .auto, "Settings › Fans › Apply Custom Speed without helper",
+                   model.fans.lastError ?? "no error")
+        }
+
+        press(w, role: .button, "Cleanup")
+        try? await Task.sleep(for: .seconds(1))
+        let memBefore = p.autoMemoryClean
+        let memPressed = press(w, role: .checkBox, "Clean memory automatically")
+        let memChanged = await wait(3) { p.autoMemoryClean != memBefore }
+        press(w, role: .checkBox, "Clean memory automatically")
+        let memBack = await wait(3) { p.autoMemoryClean == memBefore }
+        report(memPressed && memChanged && memBack, "Settings › Cleanup › automatic memory toggle",
+               "flipped and restored to \(memBefore)")
+
+        // Category toggles are disabled until automatic disk cleanup is on.
+        let autoDiskBefore = p.autoDiskClean
+        if !autoDiskBefore { press(w, role: .checkBox, "Clean when free space drops below") }
+        _ = await wait(3) { p.autoDiskClean }
+        // Let SwiftUI re-render so the category toggles become enabled.
+        try? await Task.sleep(for: .milliseconds(500))
+        let categoriesBefore = p.autoDiskCategories
+        let logsPressed = press(w, role: .checkBox, "Automatically clean Logs")
+        let logsChanged = await wait(3) { p.autoDiskCategories != categoriesBefore }
+        press(w, role: .checkBox, "Automatically clean Logs")
+        let logsBack = await wait(3) { p.autoDiskCategories == categoriesBefore }
+        if !autoDiskBefore { press(w, role: .checkBox, "Clean when free space drops below") }
+        _ = await wait(3) { p.autoDiskClean == autoDiskBefore }
+        report(logsPressed && logsChanged && logsBack, "Settings › Cleanup › automatic Logs category",
+               "toggled and restored: \(categoriesBefore.map(\.rawValue).sorted())")
+        w.close()
+    }
+
+    /// The dropdown's Quit button ends the run.
+    private static func quitButton(_ dropdown: NSWindow) {
+        dropdown.orderFrontRegardless()
+        if !press(dropdown, role: .button, "Quit Leds") { NSApp.terminate(nil) }
     }
 }
