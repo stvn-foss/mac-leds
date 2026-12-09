@@ -4,8 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
-swift build --product LedsChecks -Xswiftc -profile-generate -Xswiftc -profile-coverage-mapping
+# LedsChecks also runs the LedsHelper binary as a child process, so build both.
+swift build -Xswiftc -profile-generate -Xswiftc -profile-coverage-mapping
 bin=$(swift build --show-bin-path)
-LLVM_PROFILE_FILE="$out/checks.profraw" "$bin/LedsChecks"
-xcrun llvm-profdata merge -o "$out/checks.profdata" "$out/checks.profraw"
-xcrun llvm-cov report "$bin/LedsChecks" -instr-profile="$out/checks.profdata" Sources/LedsCore
+# %p gives each process (checks and every helper child) its own profile.
+LLVM_PROFILE_FILE="$out/%p.profraw" "$bin/LedsChecks"
+xcrun llvm-profdata merge -o "$out/all.profdata" "$out"/*.profraw
+xcrun llvm-cov report "$bin/LedsChecks" -object "$bin/LedsHelper" -instr-profile="$out/all.profdata" "${@:-Sources/LedsCore}"

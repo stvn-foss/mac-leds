@@ -121,7 +121,7 @@ public final class SMC: @unchecked Sendable {
         try self.init(serviceName: "AppleSMC")
     }
 
-    convenience init(serviceName: String) throws {
+    public convenience init(serviceName: String) throws {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(serviceName))
         guard service != 0 else { throw SMCError.serviceNotFound }
         defer { IOObjectRelease(service) }

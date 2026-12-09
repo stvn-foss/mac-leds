@@ -13,7 +13,7 @@ func log(_ message: String) {
 
 func probe() -> Never {
     do {
-        let smc = try SMC()
+        let smc = try SMC(serviceName: ProcessInfo.processInfo.environment["LEDS_SMC_SERVICE"] ?? "AppleSMC")
         print("Fans:")
         for f in smc.fans() {
             print("  fan\(f.id) current=\(Int(f.current)) min=\(Int(f.minimum)) max=\(Int(f.maximum)) target=\(Int(f.target)) manual=\(f.isManual)")
@@ -39,7 +39,10 @@ final class Daemon {
 
     init(allowedUID: uid_t) throws {
         self.allowedUID = allowedUID
-        self.engine = HelperEngine(hardware: try SMC()) {
+        // LEDS_SMC_SERVICE, like LEDS_HELPER_SOCKET, exists only for unprivileged
+        // testing; launchd starts the real daemon with an empty environment.
+        let service = ProcessInfo.processInfo.environment["LEDS_SMC_SERVICE"] ?? "AppleSMC"
+        self.engine = HelperEngine(hardware: try SMC(serviceName: service)) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/sbin/purge")
             try p.run()
@@ -50,13 +53,13 @@ final class Daemon {
 
     func run() -> Never {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { fatal("socket() failed: \(errno)") }
+        require(fd >= 0, "socket() failed: \(errno)")
         unlink(HelperConstants.socketPath)
 
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
         let pathBytes = Array(HelperConstants.socketPath.utf8)
-        guard pathBytes.count < MemoryLayout.size(ofValue: addr.sun_path) else { fatal("socket path too long") }
+        require(pathBytes.count < MemoryLayout.size(ofValue: addr.sun_path), "socket path too long")
         withUnsafeMutableBytes(of: &addr.sun_path) { buf in
             for (i, b) in pathBytes.enumerated() { buf[i] = b }
             buf[pathBytes.count] = 0
@@ -66,26 +69,29 @@ final class Daemon {
                 bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
-        guard bound == 0 else { fatal("bind() failed: \(errno)") }
+        require(bound == 0, "bind() failed: \(errno)")
         // Only the installing user (and root) may connect; the peer UID is
         // checked again per connection in case the file mode is changed.
         chown(HelperConstants.socketPath, allowedUID, 0)
         chmod(HelperConstants.socketPath, 0o600)
-        guard listen(fd, 8) == 0 else { fatal("listen() failed: \(errno)") }
+        require(listen(fd, 8) == 0, "listen() failed: \(errno)")
 
         startWatchdog()
         installSignalHandlers()
         log("listening on \(HelperConstants.socketPath) for uid \(allowedUID)")
 
         while true {
+            // A failed accept (-1) falls through: getpeereid rejects it and
+            // the reply and close on -1 are no-ops.
             let client = accept(fd, nil, nil)
-            if client < 0 { continue }
             handle(client)
             close(client)
         }
     }
 
-    private func fatal(_ message: String) -> Never {
+    /// Message is built eagerly (not an autoclosure): these run once at startup.
+    private func require(_ ok: Bool, _ message: String) {
+        guard !ok else { return }
         log(message)
         exit(1)
     }
