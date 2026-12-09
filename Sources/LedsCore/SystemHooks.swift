@@ -51,6 +51,8 @@ public enum SystemHooks {
     nonisolated(unsafe) public static var dockerCandidates: [String]?
     /// Seconds a Docker CLI call may run.
     nonisolated(unsafe) public static var dockerTimeout: TimeInterval = 30
+    /// Replaces the helper socket when set (fake-system runs).
+    nonisolated(unsafe) public static var helperTransport: ((HelperCommand, Int) throws -> String)?
     /// LedsHelper binary to install; nil uses the one inside the app bundle.
     nonisolated(unsafe) public static var bundledHelper: URL?
 }

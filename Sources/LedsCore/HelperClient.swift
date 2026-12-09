@@ -12,6 +12,7 @@ public enum HelperSocket {
         makeSocket: () -> Int32 = { socket(AF_UNIX, SOCK_STREAM, 0) },
         writeBytes: (Int32, [UInt8]) -> Int = { fd, bytes in bytes.withUnsafeBufferPointer { write(fd, $0.baseAddress, $0.count) } }
     ) throws -> String {
+        if let transport = SystemHooks.helperTransport { return try transport(command, timeout) }
         let fd = makeSocket()
         guard fd >= 0 else { throw HelperError.io("socket() errno \(errno)") }
         defer { close(fd) }

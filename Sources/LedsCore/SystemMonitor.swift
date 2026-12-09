@@ -23,6 +23,9 @@ public final class SystemMonitor {
     /// The Sensors tab needs every sensor; the menu bar only needs groups.
     public var includeAllSensors = false
 
+    /// Replaces the SMC as the source of fan readings (fake-system runs).
+    @ObservationIgnored public var fanSource: (@Sendable () -> [FanInfo])?
+
     /// Called after each published sample (automation, fan heartbeat).
     public var onSample: (() -> Void)?
 
@@ -69,6 +72,7 @@ public final class SystemMonitor {
         inFlight = true
         let includeAll = includeAllSensors
         let smc = smc
+        let fanSource = fanSource
         let reader = temperatureReader
         let cpuSampler = cpuSampler, memorySampler = memorySampler
         let diskSampler = diskSampler, networkSampler = networkSampler
@@ -78,7 +82,7 @@ public final class SystemMonitor {
             let disk = diskSampler.sample()
             let network = networkSampler.sample()
             let temps = reader?.read(includeAllSensors: includeAll) ?? TemperatureReading()
-            let fans = smc?.fans() ?? []
+            let fans = fanSource?() ?? smc?.fans() ?? []
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.cpu = cpu

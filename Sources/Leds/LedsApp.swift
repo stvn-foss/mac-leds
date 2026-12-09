@@ -4,7 +4,12 @@ import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = AppModel()
+    let model: AppModel = {
+        guard FakeSystem.requested else { return AppModel() }
+        let model = AppModel(preferences: Preferences(defaults: FakeSystem.install()))
+        model.monitor.fanSource = { FakeSystem.fans.fans() }
+        return model
+    }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.start()

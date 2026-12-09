@@ -113,7 +113,8 @@ enum SelfTest {
             let wasEnabled = model.launchAtLogin
             model.setLaunchAtLogin(true)
             let status = SMAppService.mainApp.status
-            let registered = status == .enabled || status == .requiresApproval
+            // Fake-system runs keep login items in memory; check the model instead.
+            let registered = FakeSystem.requested ? model.launchAtLogin : status == .enabled || status == .requiresApproval
             if !wasEnabled { model.setLaunchAtLogin(false) }
             report(registered, "launch at login", "status after register: \(status == .enabled ? "enabled" : status == .requiresApproval ? "requires approval" : "\(status.rawValue)")\(model.launchAtLoginError.map { " error: \($0)" } ?? ""); restored to \(wasEnabled ? "on" : "off") → now \(SMAppService.mainApp.status == .enabled ? "on" : "off")")
 
