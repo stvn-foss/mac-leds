@@ -1,0 +1,281 @@
+import Foundation
+import LedsCore
+
+// Minimal check runner. Each check is one behavior, arranged/acted/asserted
+// inline; the process exits non-zero if any check fails.
+
+nonisolated(unsafe) var failures = 0
+nonisolated(unsafe) var passed = 0
+
+func check(_ name: String, _ body: () -> Bool) {
+    if body() {
+        passed += 1
+        print("✔ \(name)")
+    } else {
+        failures += 1
+        print("✘ \(name)")
+    }
+}
+
+func floatBytes(_ v: Float) -> [UInt8] {
+    let bits = v.bitPattern
+    return [UInt8(bits & 0xFF), UInt8(bits >> 8 & 0xFF), UInt8(bits >> 16 & 0xFF), UInt8(bits >> 24)]
+}
+
+// MARK: HelperCommand
+
+check("HelperCommand round-trips every command") {
+    let commands: [HelperCommand] = [.ping, .fanSet(id: 1, rpm: 4200), .fanAuto(id: 0), .fanAutoAll, .purge]
+    let parsed = commands.map { HelperCommand(line: $0.line) }
+    return parsed == commands.map(Optional.some)
+}
+check("HelperCommand rejects unknown verbs") { HelperCommand(line: "RM -rf /") == nil }
+check("HelperCommand rejects extra arguments") { HelperCommand(line: "PURGE now") == nil }
+check("HelperCommand rejects out-of-range fan id") { HelperCommand(line: "FAN_SET 99 3000") == nil }
+check("HelperCommand rejects non-finite rpm") { HelperCommand(line: "FAN_SET 0 nan") == nil }
+check("HelperCommand rejects negative rpm") { HelperCommand(line: "FAN_SET 0 -100") == nil }
+
+// MARK: SMCValue decoding
+
+check("decodes little-endian flt") {
+    SMCValue(key: "F0Ac", type: "flt ", bytes: floatBytes(4200)).doubleValue == 4200
+}
+check("decodes signed fixed-point sp78") {
+    SMCValue(key: "TC0P", type: "sp78", bytes: [0x2D, 0x80]).doubleValue == 45.5
+}
+check("decodes fpe2 fan speed") {
+    SMCValue(key: "F0Ac", type: "fpe2", bytes: [0x41, 0xA0]).doubleValue == 4200
+}
+check("decodes big-endian ui16") {
+    SMCValue(key: "F0Fc", type: "ui16", bytes: [0x01, 0x02]).doubleValue == 258
+}
+check("returns nil for unknown type") {
+    SMCValue(key: "XXXX", type: "{rev", bytes: [1, 2, 3]).doubleValue == nil
+}
+
+// MARK: Layout and helpers
+
+check("fourCC round-trips") { fourCCString(fourCC("F0Md")) == "F0Md" }
+check("SMCKeyData matches kernel struct size (80 bytes)") { SMC.keyDataStride == 80 }
+
+check("FanInfo fraction is position within range") {
+    let fan = FanInfo(id: 0, current: 4558.5, minimum: 2317, maximum: 6800, target: 0, isManual: false)
+    return abs(fan.fraction - 0.5) < 0.001
+}
+check("FanInfo fraction clamps below minimum") {
+    FanInfo(id: 0, current: 0, minimum: 2317, maximum: 6800, target: 0, isManual: false).fraction == 0
+}
+
+// MARK: FileCleanup (scratch directory only)
+
+func makeFixture() -> (root: URL, cache: URL, outside: URL) {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appending(path: "leds-checks-\(UUID().uuidString)")
+    let cache = root.appending(path: "cache")
+    let outside = root.appending(path: "outside")
+    try? fm.createDirectory(at: cache.appending(path: "app/nested"), withIntermediateDirectories: true)
+    try? fm.createDirectory(at: outside, withIntermediateDirectories: true)
+    fm.createFile(atPath: cache.appending(path: "app/nested/blob.bin").path, contents: Data(count: 200_000))
+    fm.createFile(atPath: cache.appending(path: "old.log").path, contents: Data(count: 50_000))
+    fm.createFile(atPath: cache.appending(path: "keep-me").path, contents: Data(count: 10))
+    fm.createFile(atPath: outside.appending(path: "precious.txt").path, contents: Data(count: 1_000))
+    try? fm.createSymbolicLink(at: cache.appending(path: "link-to-outside"), withDestinationURL: outside)
+    let old = Date().addingTimeInterval(-10 * 86_400)
+    try? fm.setAttributes([.modificationDate: old], ofItemAtPath: cache.appending(path: "old.log").path)
+    return (root, cache, outside)
+}
+
+func duBytes(_ url: URL) -> Int64 {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/du")
+    p.arguments = ["-sk", url.path]
+    let out = Pipe()
+    p.standardOutput = out
+    try? p.run()
+    p.waitUntilExit()
+    let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    return (Int64(text.split(separator: "\t").first ?? "") ?? 0) * 1024
+}
+
+check("FileCleanup measure matches du for a directory tree") {
+    let f = makeFixture()
+    defer { try? FileManager.default.removeItem(at: f.root) }
+    let measured = FileCleanup.allocatedSize(of: f.cache.appending(path: "app"))
+    return measured == duBytes(f.cache.appending(path: "app"))
+}
+
+check("FileCleanup minimumAge counts only old items") {
+    let f = makeFixture()
+    defer { try? FileManager.default.removeItem(at: f.root) }
+    let m = FileCleanup.measure([f.cache], minimumAge: 3 * 86_400)
+    return m.items == 1 && m.readable
+}
+
+check("FileCleanup removes contents, keeps the directory and excluded names") {
+    let f = makeFixture()
+    defer { try? FileManager.default.removeItem(at: f.root) }
+    let r = FileCleanup.removeContents(of: [f.cache], minimumAge: 0, excluding: ["keep-me"])
+    let left = (try? FileManager.default.contentsOfDirectory(atPath: f.cache.path)) ?? []
+    return r.failed == 0 && r.bytes > 250_000 && left == ["keep-me"]
+}
+
+check("FileCleanup deletes a symlink without touching its target") {
+    let f = makeFixture()
+    defer { try? FileManager.default.removeItem(at: f.root) }
+    _ = FileCleanup.removeContents(of: [f.cache], minimumAge: 0)
+    return FileManager.default.fileExists(atPath: f.outside.appending(path: "precious.txt").path)
+}
+
+check("FileCleanup ignores a missing directory") {
+    let missing = URL(fileURLWithPath: "/nonexistent-\(UUID().uuidString)")
+    let m = FileCleanup.measure([missing], minimumAge: 0)
+    return m.bytes == 0 && m.items == 0 && m.readable
+}
+
+// MARK: HelperEngine (fake fan hardware)
+
+final class FakeFans: FanHardware {
+    var state: [FanInfo] = [
+        FanInfo(id: 0, current: 0, minimum: 2317, maximum: 6800, target: 0, isManual: false),
+        FanInfo(id: 1, current: 0, minimum: 2317, maximum: 6800, target: 0, isManual: false),
+    ]
+    var calls: [String] = []
+    var failWrites = false
+
+    func fans() -> [FanInfo] { state }
+    func setFan(_ id: Int, rpm: Double) throws {
+        if failWrites { throw FanError.writeRejected("fake") }
+        calls.append("set \(id) \(Int(rpm))")
+        state[id].isManual = true
+        state[id].target = rpm
+    }
+    func setFanAuto(_ id: Int) throws {
+        calls.append("auto \(id)")
+        state[id].isManual = false
+    }
+    func setAllFansAuto() throws {
+        calls.append("autoAll")
+        for i in state.indices { state[i].isManual = false }
+    }
+}
+
+let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+check("engine: FAN_SET writes and marks fans forced") {
+    let hw = FakeFans()
+    let engine = HelperEngine(hardware: hw, now: t0) { 0 }
+    let reply = engine.execute(.fanSet(id: 0, rpm: 5450), now: t0)
+    return reply == "OK" && engine.fansForcedByUs && hw.calls == ["set 0 5450"]
+}
+
+check("engine: failed write reports ERR and leaves fans unforced") {
+    let hw = FakeFans()
+    hw.failWrites = true
+    let engine = HelperEngine(hardware: hw, now: t0) { 0 }
+    return engine.execute(.fanSet(id: 0, rpm: 5000), now: t0).hasPrefix("ERR") && !engine.fansForcedByUs
+}
+
+check("engine: watchdog restores auto after silence beyond the limit") {
+    let hw = FakeFans()
+    let engine = HelperEngine(hardware: hw, now: t0) { 0 }
+    _ = engine.execute(.fanSet(id: 0, rpm: 6800), now: t0)
+    let restored = engine.watchdogTick(now: t0.addingTimeInterval(HelperConstants.watchdogSeconds + 1))
+    return restored && !engine.fansForcedByUs && hw.calls.last == "autoAll" && !hw.state[0].isManual
+}
+
+check("engine: watchdog leaves fans alone while the app keeps pinging") {
+    let hw = FakeFans()
+    let engine = HelperEngine(hardware: hw, now: t0) { 0 }
+    _ = engine.execute(.fanSet(id: 0, rpm: 6800), now: t0)
+    _ = engine.execute(.ping, now: t0.addingTimeInterval(40))
+    let restored = engine.watchdogTick(now: t0.addingTimeInterval(80))
+    return !restored && engine.fansForcedByUs && hw.calls == ["set 0 6800"]
+}
+
+check("engine: watchdog never touches fans another app forced") {
+    let hw = FakeFans()
+    hw.state[0].isManual = true  // set by e.g. Macs Fan Control, not by us
+    let engine = HelperEngine(hardware: hw, now: t0) { 0 }
+    return !engine.watchdogTick(now: t0.addingTimeInterval(3600)) && hw.calls.isEmpty
+}
+
+check("engine: FAN_AUTO on one of two forced fans keeps forced state") {
+    let hw = FakeFans()
+    let engine = HelperEngine(hardware: hw, now: t0) { 0 }
+    _ = engine.execute(.fanSet(id: 0, rpm: 5000), now: t0)
+    _ = engine.execute(.fanSet(id: 1, rpm: 5000), now: t0)
+    _ = engine.execute(.fanAuto(id: 0), now: t0)
+    let stillForced = engine.fansForcedByUs
+    _ = engine.execute(.fanAuto(id: 1), now: t0)
+    return stillForced && !engine.fansForcedByUs
+}
+
+check("engine: shutdown restores auto only if we forced fans") {
+    let hw = FakeFans()
+    let engine = HelperEngine(hardware: hw, now: t0) { 0 }
+    engine.shutdown()
+    let untouched = hw.calls.isEmpty
+    _ = engine.execute(.fanSet(id: 1, rpm: 4000), now: t0)
+    engine.shutdown()
+    return untouched && hw.calls.last == "autoAll"
+}
+
+check("engine: PURGE maps exit status to OK / ERR") {
+    let ok = HelperEngine(hardware: FakeFans(), now: t0) { 0 }.execute(.purge, now: t0)
+    let bad = HelperEngine(hardware: FakeFans(), now: t0) { 3 }.execute(.purge, now: t0)
+    return ok == "OK" && bad == "ERR purge exited 3"
+}
+
+// MARK: AutomationRules
+
+func memInput(pressure: Int = 1, used: Double = 50, onPressure: Bool = true, lastRun: Date = .distantPast,
+              helper: Bool = true, running: Bool = false) -> AutomationRules.MemoryInput {
+    .init(enabled: true, helperReady: helper, alreadyRunning: running, lastRun: lastRun, cooldown: 900,
+          triggerOnPressure: onPressure, pressureLevel: pressure, usedPercent: used, thresholdPercent: 85)
+}
+
+check("rules: memory cleans on pressure Warning") { AutomationRules.shouldCleanMemory(memInput(pressure: 2), now: t0) }
+check("rules: memory idle at Normal pressure") { !AutomationRules.shouldCleanMemory(memInput(pressure: 1), now: t0) }
+check("rules: memory usage trigger fires at threshold") {
+    AutomationRules.shouldCleanMemory(memInput(used: 85, onPressure: false), now: t0)
+}
+check("rules: memory usage trigger idle below threshold") {
+    !AutomationRules.shouldCleanMemory(memInput(used: 84.9, onPressure: false), now: t0)
+}
+check("rules: memory respects cooldown") {
+    !AutomationRules.shouldCleanMemory(memInput(pressure: 4, lastRun: t0.addingTimeInterval(-899)), now: t0)
+}
+check("rules: memory needs the helper") { !AutomationRules.shouldCleanMemory(memInput(pressure: 4, helper: false), now: t0) }
+check("rules: memory never overlaps a running cleanup") {
+    !AutomationRules.shouldCleanMemory(memInput(pressure: 4, running: true), now: t0)
+}
+
+func diskInput(availableGB: Double, total: Int64 = 494_000_000_000, lastRun: Date = .distantPast) -> AutomationRules.DiskInput {
+    .init(enabled: true, alreadyRunning: false, hasCategories: true, totalBytes: total,
+          availableBytes: Int64(availableGB * 1e9), thresholdGB: 15, lastRun: lastRun)
+}
+
+check("rules: disk cleans below threshold") { AutomationRules.shouldCleanDisk(diskInput(availableGB: 14.9), now: t0) }
+check("rules: disk idle at threshold") { !AutomationRules.shouldCleanDisk(diskInput(availableGB: 15), now: t0) }
+check("rules: disk waits 6 h between runs") {
+    !AutomationRules.shouldCleanDisk(diskInput(availableGB: 1, lastRun: t0.addingTimeInterval(-6 * 3600 + 1)), now: t0)
+}
+check("rules: disk ignores unread capacity") { !AutomationRules.shouldCleanDisk(diskInput(availableGB: 0, total: 0), now: t0) }
+
+// MARK: Live hardware (skipped where unavailable)
+
+if let smc = try? SMC() {
+    check("live: SMC enumerates keys") { smc.keyCount() > 0 }
+    let fans = smc.fans()
+    if !fans.isEmpty {
+        check("live: fan ranges are sane") { fans.allSatisfy { $0.minimum > 0 && $0.maximum > $0.minimum } }
+    }
+    let reading = TemperatureReader(smc: smc).read(includeAllSensors: false)
+    check("live: CPU temperature within 10–110 °C") {
+        guard let t = reading.groups[.cpu] else { return false }
+        return (10...110).contains(t)
+    }
+}
+
+print("\n\(passed) passed, \(failures) failed")
+exit(failures == 0 ? 0 : 1)

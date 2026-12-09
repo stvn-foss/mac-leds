@@ -7,6 +7,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.start()
+        if let dir = Snapshot.outputDirectory {
+            Snapshot.run(model: model, into: dir)
+        } else if SelfTest.requested {
+            SelfTest.run(model: model)
+        } else if UITest.requested {
+            UITest.run(model: model)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -22,5 +22,11 @@ let package = Package(
             dependencies: ["LedsCore"],
             linkerSettings: [.linkedFramework("IOKit"), .linkedFramework("ServiceManagement")]
         ),
+        // Command Line Tools ship neither XCTest nor the Swift Testing macro
+        // plugin, so checks run as a plain executable: `swift run LedsChecks`.
+        .executableTarget(
+            name: "LedsChecks",
+            dependencies: ["LedsCore"]
+        ),
     ]
 )

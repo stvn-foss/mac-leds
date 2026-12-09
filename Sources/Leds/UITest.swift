@@ -1,0 +1,219 @@
+import AppKit
+import LedsCore
+import SwiftUI
+
+/// `Leds --uitest` shows the real dropdown and Settings views in windows and
+/// operates their controls through the app's own accessibility tree — the
+/// interface VoiceOver uses to press buttons and pick segments — so control
+/// wiring is exercised as a user would use it, without the Accessibility
+/// permission an external tool would need. `--uitest dump` prints the tree.
+@MainActor
+enum UITest {
+    static var requested: Bool { CommandLine.arguments.contains("--uitest") }
+    private static var failures = 0
+    private static var windows: [NSWindow] = []
+
+    private static func report(_ ok: Bool, _ name: String, _ detail: String) {
+        if !ok { failures += 1 }
+        print("\(ok ? "PASS" : "FAIL") \(name): \(detail)")
+        fflush(stdout)
+    }
+
+    private static func wait(_ timeout: TimeInterval, until condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        return condition()
+    }
+
+    private static func show<V: View>(_ view: V, title: String, at origin: NSPoint) -> NSWindow {
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: NSRect(origin: origin, size: host.fittingSize),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.title = title
+        window.contentView = host
+        window.setContentSize(host.fittingSize)
+        window.orderFrontRegardless()
+        windows.append(window)
+        return window
+    }
+
+    // MARK: Accessibility tree (public AX API against this process)
+
+    private static func attr(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
+        var v: CFTypeRef?
+        return AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success ? v : nil
+    }
+
+    private static func children(of e: AXUIElement) -> [AXUIElement] {
+        (attr(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+    }
+
+    private static func describe(_ e: AXUIElement) -> (role: String, label: String) {
+        let role = attr(e, kAXRoleAttribute) as? String ?? "?"
+        let parts = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].compactMap { attr(e, $0) as? String }
+        return (role, parts.filter { !$0.isEmpty }.joined(separator: " | "))
+    }
+
+    private static func all(_ root: AXUIElement, depth: Int = 0) -> [AXUIElement] {
+        guard depth < 60 else { return [] }
+        return [root] + children(of: root).flatMap { all($0, depth: depth + 1) }
+    }
+
+    /// AX element for one of this app's windows, matched by title.
+    private static func axWindow(_ window: NSWindow) -> AXUIElement? {
+        let app = AXUIElementCreateApplication(getpid())
+        return (attr(app, kAXWindowsAttribute) as? [AXUIElement])?.first { (attr($0, kAXTitleAttribute) as? String) == window.title }
+    }
+
+    static func dump(_ e: AXUIElement, depth: Int = 0) {
+        let d = describe(e)
+        if d.role != "AXGroup" || !d.label.isEmpty { print(String(repeating: "  ", count: depth) + "\(d.role) \(d.label)") }
+        for c in children(of: e) { dump(c, depth: depth + 1) }
+    }
+
+    private static func find(_ window: NSWindow, role: String, _ text: String) -> AXUIElement? {
+        guard let root = axWindow(window) else { return nil }
+        return all(root).first { describe($0).role == role && describe($0).label.localizedCaseInsensitiveContains(text) }
+    }
+
+    @discardableResult
+    private static func press(_ window: NSWindow, role: NSAccessibility.Role, _ text: String) -> Bool {
+        guard let el = find(window, role: role.rawValue, text) else {
+            print("  (no \(role.rawValue) matching \"\(text)\")")
+            return false
+        }
+        return AXUIElementPerformAction(el, kAXPressAction as CFString) == .success
+    }
+
+    // MARK: Run
+
+    static func run(model: AppModel) {
+        Task { @MainActor in
+            NSApp.setActivationPolicy(.accessory)
+            let m = model.monitor
+            _ = await wait(10) { model.helper.state != .unknown && !m.fans.isEmpty }
+            let popover = show(PopoverView().environment(model), title: "UITest Dropdown", at: NSPoint(x: 80, y: 80))
+            try? await Task.sleep(for: .seconds(1))
+
+            if CommandLine.arguments.contains("dump") {
+                model.settingsTab = .general
+                let settings = show(SettingsView().environment(model), title: "UITest Settings", at: NSPoint(x: 460, y: 80))
+                try? await Task.sleep(for: .seconds(1))
+                for w in [popover, settings] { if let ax = axWindow(w) { dump(ax) } }
+                NSApp.terminate(nil)
+                return
+            }
+
+            await dropdownFans(popover, model: model)
+            await dropdownRAM(popover, model: model)
+            await dropdownDisk(popover, model: model)
+            await settingsControls(model: model)
+
+            print("UITEST \(failures == 0 ? "OK" : "FAILED (\(failures))")")
+            fflush(stdout)
+            NSApp.terminate(nil)
+        }
+    }
+
+    private static func dropdownFans(_ w: NSWindow, model: AppModel) async {
+        let m = model.monitor
+        guard let fan = m.fans.first, model.helper.isReady else {
+            report(false, "dropdown fans", "helper not ready or no fans")
+            return
+        }
+        let boostTarget = fan.minimum + (fan.maximum - fan.minimum) * model.preferences.fanBoostPercent / 100
+        for (label, mode, target) in [("Boost", FanMode.boost, boostTarget), ("Max", .max, fan.maximum)] {
+            let pressed = press(w, role: .radioButton, label)
+            let ok = await wait(25) { model.fans.mode == mode && m.fans.allSatisfy { $0.isManual && abs($0.current - target) < 150 } }
+            report(pressed && ok, "dropdown Fans → \(label)",
+                   m.fans.map { "fan\($0.id) \(Int($0.current)) rpm manual=\($0.isManual)" }.joined(separator: ", "))
+        }
+        let pressed = press(w, role: .radioButton, "Auto")
+        let ok = await wait(15) { model.fans.mode == .auto && m.fans.allSatisfy { !$0.isManual } }
+        report(pressed && ok, "dropdown Fans → Auto", m.fans.map { "fan\($0.id) manual=\($0.isManual)" }.joined(separator: ", "))
+    }
+
+    private static func dropdownRAM(_ w: NSWindow, model: AppModel) async {
+        let before = model.memoryCleaner.lastRun
+        let pressed = press(w, role: .button, "Free up RAM")
+        let ok = await wait(60) { model.memoryCleaner.lastRun != before && !model.memoryCleaner.running }
+        report(pressed && ok, "dropdown Free up RAM", model.memoryCleaner.lastResult ?? "no result")
+    }
+
+    private static func dropdownDisk(_ w: NSWindow, model: AppModel) async {
+        let pressed = press(w, role: .button, "Clean disk")
+        let opened = await wait(5) { model.showCleanupInPopover }
+        let scanned = await wait(30) { !model.diskCleaner.scanning && !model.diskCleaner.scans.isEmpty }
+        // The menu bar panel grows with its content; mirror that here.
+        if let host = w.contentView { w.setContentSize(host.fittingSize) }
+        try? await Task.sleep(for: .milliseconds(800))
+        let checkbox = find(w, role: NSAccessibility.Role.checkBox.rawValue, "App caches") != nil
+        report(pressed && opened && scanned && checkbox, "dropdown Clean disk opens panel",
+               "categories: " + CleanupCategory.allCases.map { "\($0.title)=\(model.diskCleaner.scans[$0].map { Format.file($0.bytes) } ?? "-")" }.joined(separator: ", "))
+
+        guard let root = ProcessInfo.processInfo.environment["LEDS_CLEANUP_ROOT"] else {
+            print("SKIP dropdown Clean button: LEDS_CLEANUP_ROOT not set (would delete real caches)")
+            return
+        }
+        // Untick Logs so the test also proves the checkboxes drive the selection.
+        press(w, role: .checkBox, "Logs")
+        let unticked = await wait(3) { !model.diskCleaner.selection.contains(.logs) }
+        let logs = URL(fileURLWithPath: root).appending(path: "Library/Logs")
+        let caches = URL(fileURLWithPath: root).appending(path: "Library/Caches")
+        // The action button reads "Clean <size>"; "Clean disk" is the panel toggle.
+        let cleanButton = axWindow(w).flatMap { root in
+            all(root).first {
+                let d = describe($0)
+                return d.role == "AXButton" && d.label.hasPrefix("Clean ") && d.label != "Clean disk"
+            }
+        }
+        let cleanPressed = cleanButton.map { AXUIElementPerformAction($0, kAXPressAction as CFString) == .success } ?? false
+        let done = await wait(30) { model.diskCleaner.lastRun != nil && !model.diskCleaner.cleaning }
+        let cachesLeft = (try? FileManager.default.contentsOfDirectory(atPath: caches.path))?.count ?? -1
+        let logsLeft = (try? FileManager.default.contentsOfDirectory(atPath: logs.path))?.count ?? -1
+        report(unticked && cleanPressed && done && cachesLeft == 0 && logsLeft > 0, "dropdown Clean (Logs unticked)",
+               "\(model.diskCleaner.lastResult ?? "-"); caches left \(cachesLeft), logs left \(logsLeft)")
+        press(w, role: .checkBox, "Logs") // restore default selection
+        press(w, role: .button, "Clean disk") // collapse
+    }
+
+    private static func settingsControls(model: AppModel) async {
+        let p = model.preferences
+        let w = show(SettingsView().environment(model), title: "UITest Settings", at: NSPoint(x: 460, y: 80))
+        try? await Task.sleep(for: .seconds(1))
+        let tab = press(w, role: .radioButton, "Menu Bar")
+        let onTab = await wait(3) { model.settingsTab == .menuBar }
+        report(tab && onTab, "Settings › tab bar", "pressed Menu Bar tab → \(model.settingsTab)")
+        try? await Task.sleep(for: .seconds(1))
+
+        let showDiskBefore = p.showDisk
+        let toggled = press(w, role: .checkBox, "Disk usage")
+        let changed = await wait(3) { p.showDisk != showDiskBefore }
+        press(w, role: .checkBox, "Disk usage")
+        let restored = await wait(3) { p.showDisk == showDiskBefore }
+        report(toggled && changed && restored, "Settings › Menu Bar › Disk usage toggle", "flipped and restored to \(showDiskBefore)")
+
+        press(w, role: .radioButton, "General")
+        try? await Task.sleep(for: .seconds(1))
+        let wasOn = model.launchAtLogin
+        let pressed = press(w, role: .checkBox, "Launch at login")
+        let flipped = await wait(5) { model.launchAtLogin != wasOn }
+        let statusWhileOn = model.launchAtLogin
+        press(w, role: .checkBox, "Launch at login")
+        let back = await wait(5) { model.launchAtLogin == wasOn }
+        report(pressed && flipped && back, "Settings › General › Launch at login toggle",
+               "turned \(statusWhileOn ? "on" : "off") then back to \(wasOn ? "on" : "off")\(model.launchAtLoginError.map { " error: \($0)" } ?? "")")
+
+        press(w, role: .radioButton, "Cleanup")
+        try? await Task.sleep(for: .seconds(2))
+        let autoBefore = p.autoDiskClean
+        let autoPressed = press(w, role: .checkBox, "Clean when free space drops below")
+        let autoChanged = await wait(3) { p.autoDiskClean != autoBefore }
+        press(w, role: .checkBox, "Clean when free space drops below")
+        let autoBack = await wait(3) { p.autoDiskClean == autoBefore }
+        report(autoPressed && autoChanged && autoBack, "Settings › Cleanup › auto disk toggle", "flipped and restored to \(autoBefore)")
+    }
+}
