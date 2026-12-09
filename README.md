@@ -1,0 +1,95 @@
+# Leds
+
+macOS menu bar monitor for CPU, memory, disk, network and temperature sensors, with quick actions for fan boost, RAM cleanup and disk cleanup.
+
+| Area | Source | Notes |
+|---|---|---|
+| CPU | `host_processor_info` tick deltas | Total, user/system, per-core, load average |
+| Memory | `host_statistics64` | Used = App + Wired + Compressed (Activity Monitor's definition); pressure from `kern.memorystatus_vm_pressure_level` |
+| Disk | `volumeAvailableCapacityForImportantUsage`, `IOBlockStorageDriver` stats | Free space matches Finder (includes purgeable) |
+| Network | `IFMIB_IFDATA` sysctl, `en*` interfaces | 64-bit counters; `getifaddrs`/`NET_RT_IFLIST2` truncate to 32 bits |
+| Temperatures | SMC (`Tp*`/`Te*` CPU, `Tg*` GPU) + IOHID (SoC die, NAND, battery) | Groups verified under load on M3 Pro |
+| Fans | SMC `F*Ac/Mn/Mx/Tg/Md`, `Ftst` | Writes go through the root helper |
+
+## Prerequisites
+
+- macOS 14+ (built and verified on macOS 27.2, Apple M3 Pro)
+- Xcode Command Line Tools (`xcode-select --install`); full Xcode not required
+
+## Build
+
+```bash
+./scripts/bundle.sh
+```
+
+Produces `dist/Leds.app` (ad-hoc signed). Copy it to `/Applications` before enabling "Launch at login".
+
+```bash
+open dist/Leds.app
+```
+
+## Privileged helper
+
+Fan control and automatic RAM cleanup need root. Settings → General → **Install Helper…** asks for an admin password once and installs:
+
+- `/Library/PrivilegedHelperTools/com.leds.helper` (the bundled `LedsHelper`)
+- `/Library/LaunchDaemons/com.leds.helper.plist`
+
+The daemon listens on `/var/run/com.leds.helper.sock` (mode `0600`, owned by the installing user), checks the peer UID per connection, and accepts only `PING`, `FAN_SET <id> <rpm>`, `FAN_AUTO <id>`, `FAN_AUTO_ALL`, `PURGE`. RPM is clamped to the firmware min/max.
+
+Fan safety:
+
+- Choosing **Auto**, quitting Leds, or uninstalling the helper returns fans to firmware control.
+- If Leds stops checking in for 45 s while a manual mode is active (crash, force quit), the daemon restores automatic control.
+
+Without the helper, **Free up RAM** still works from the dropdown via a one-off admin prompt; fan modes and automatic RAM cleanup stay disabled.
+
+## Cleanup behavior
+
+| Action | What it does |
+|---|---|
+| Free up RAM | Runs `/usr/sbin/purge`: drops inactive file cache. App memory is not touched; the result reports the actual increase in free memory |
+| App caches | Deletes the contents of `~/Library/Caches` (protected or in-use items are skipped and counted) |
+| Logs | Contents of `~/Library/Logs` |
+| Temporary files | Items in `$TMPDIR` older than 3 days |
+| Developer caches | Xcode DerivedData, CoreSimulator caches, `~/.npm/_cacache` |
+| Trash | Emptied through Finder (macOS blocks direct reads of `~/.Trash` without Full Disk Access) |
+
+Symbolic links are deleted, never followed. Automatic disk cleanup runs at most once every 6 h when free space drops below the configured threshold and never includes Trash.
+
+## Verify
+
+```bash
+swift run LedsChecks
+```
+
+42 checks: helper protocol parsing, the helper's fan state and safety timer (against a stand-in fan controller), auto-cleanup trigger rules, SMC decoding and struct layout, file cleanup on a scratch fixture (sizes match `du`, symlink targets survive), and live SMC/sensor reads.
+
+End-to-end self-test of the app's own action paths (needs the helper installed; quit the running Leds first). It runs fan Boost/Max/Auto against the real fans, Free up RAM, automatic RAM cleanup, automatic disk cleanup against a scratch folder, and launch-at-login register/restore, then puts your settings back:
+
+```bash
+mkdir -p /tmp/leds-scratch/Library/Caches/demo && head -c 100000 /dev/zero > /tmp/leds-scratch/Library/Caches/demo/blob && LEDS_CLEANUP_ROOT=/tmp/leds-scratch dist/Leds.app/Contents/MacOS/Leds --selftest
+```
+
+UI interaction test: shows the real dropdown and Settings views and presses their controls through the app's own accessibility tree (the interface VoiceOver uses): fan Auto/Boost/Max, Free up RAM, Clean disk with a category unticked, the Settings tab bar, and the Disk usage, Launch at login and auto-disk toggles. It restores every setting it flips:
+
+```bash
+LEDS_CLEANUP_ROOT=/tmp/leds-scratch dist/Leds.app/Contents/MacOS/Leds --uitest
+```
+
+```bash
+swift run LedsHelper probe
+```
+
+Dumps fans, temperature groups and every sensor.
+
+## Troubleshoot
+
+| Symptom | Fix |
+|---|---|
+| Fan buttons disabled | Install the helper (Settings → General) |
+| "Fans are in manual mode, set by another app" | Another fan tool (e.g. Macs Fan Control) holds the SMC override; quit it or set it to Auto before using Leds' fan modes |
+| Helper status "Outdated" | Click **Update Helper…** after rebuilding |
+| Trash size shows "via Finder" | Expected without Full Disk Access; cleaning still works and macOS asks once for Finder automation permission |
+| Helper logs | `/var/log/com.leds.helper.log` |
+| Remove helper manually | `sudo launchctl bootout system/com.leds.helper && sudo rm /Library/LaunchDaemons/com.leds.helper.plist /Library/PrivilegedHelperTools/com.leds.helper` |
