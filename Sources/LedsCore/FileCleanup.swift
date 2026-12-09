@@ -24,10 +24,27 @@ public enum FileCleanup {
         )
     }
 
+    /// An item is old enough only if nothing inside it is newer than
+    /// `minimumAge`: a folder's own date does not change when a file deep
+    /// inside it is written, so checking the top level alone would delete
+    /// a live app's working files.
     static func eligible(_ url: URL, minimumAge: TimeInterval, now: Date) -> Bool {
         guard minimumAge > 0 else { return true }
-        let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-        return now.timeIntervalSince(modified) >= minimumAge
+        let cutoff = now.addingTimeInterval(-minimumAge)
+        func isRecent(_ item: URL) -> Bool {
+            let modified = (try? item.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            return (modified ?? .distantPast) > cutoff
+        }
+        if isRecent(url) { return false }
+        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard values?.isDirectory == true, values?.isSymbolicLink != true else { return true }
+        let enumerator = FileManager.default.enumerator(
+            at: url, includingPropertiesForKeys: [.contentModificationDateKey], options: [], errorHandler: { _, _ in true }
+        )
+        while let item = enumerator?.nextObject() as? URL {
+            if isRecent(item) { return false }
+        }
+        return true
     }
 
     /// On-disk (allocated) size, the figure Finder's "size on disk" and `du` report.

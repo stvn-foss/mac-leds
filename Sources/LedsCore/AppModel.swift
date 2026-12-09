@@ -179,7 +179,8 @@ public final class AppModel {
         guard AutomationRules.shouldCleanDisk(input) else { return }
         lastAutoDisk = Date()
         Task {
-            let freed = await diskCleaner.clean(p.autoDiskCategories)
+            // Emptying the Trash is permanent; only a person may ask for it.
+            let freed = await diskCleaner.clean(p.autoDiskCategories.subtracting([.trash]))
             monitor.refreshDiskCapacity()
             log("Auto disk cleanup (free space below \(Int(p.autoDiskThresholdGB)) GB): freed \(Format.file(freed))")
         }

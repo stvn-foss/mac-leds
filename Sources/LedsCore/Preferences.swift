@@ -14,6 +14,14 @@ public final class Preferences {
     private let defaults: UserDefaults
 
     public static let refreshIntervals: [Double] = [1, 5, 10, 30, 60]
+    // Ranges the Settings sliders offer. Loading clamps stored values to
+    // them, so a hand-edited plist (threshold 0, cooldown 0) cannot make
+    // automation fire on every sample.
+    public static let fanBoostRange: ClosedRange<Double> = 30...95
+    public static let fanTriggerThresholdRange: ClosedRange<Double> = 50...100
+    public static let autoMemoryThresholdRange: ClosedRange<Double> = 60...95
+    public static let autoMemoryCooldowns: [Double] = [5, 15, 30, 60]
+    public static let autoDiskThresholdRange: ClosedRange<Double> = 5...100
 
     public var refreshInterval: Double { didSet { defaults.set(refreshInterval, forKey: "refreshInterval") } }
     /// Off by default: reading every sensor costs one IPC round trip each
@@ -75,11 +83,7 @@ public final class Preferences {
             "autoDiskCategories": [CleanupCategory.userCaches.rawValue, CleanupCategory.logs.rawValue, CleanupCategory.temporary.rawValue],
         ])
         // Snap values saved by older versions (2 s, 3 s) to the nearest option.
-        let savedInterval = defaults.double(forKey: "refreshInterval")
-        // Ties keep the earlier (shorter) option.
-        refreshInterval = Self.refreshIntervals.dropFirst().reduce(Self.refreshIntervals[0]) {
-            abs($1 - savedInterval) < abs($0 - savedInterval) ? $1 : $0
-        }
+        refreshInterval = Self.nearest(defaults.double(forKey: "refreshInterval"), in: Self.refreshIntervals)
         monitorAllSensors = defaults.bool(forKey: "monitorAllSensors")
         temperatureUnit = defaults.string(forKey: "temperatureUnit").flatMap(TemperatureUnit.init(rawValue:)) ?? .celsius
         showCPU = defaults.bool(forKey: "showCPU")
@@ -88,20 +92,29 @@ public final class Preferences {
         showNetwork = defaults.bool(forKey: "showNetwork")
         showTemperature = defaults.bool(forKey: "showTemperature")
         menuBarTemperature = defaults.string(forKey: "menuBarTemperature").flatMap(TemperatureGroup.init(rawValue:)) ?? .cpu
-        fanBoostPercent = defaults.double(forKey: "fanBoostPercent")
+        fanBoostPercent = Self.clamp(defaults.double(forKey: "fanBoostPercent"), to: Self.fanBoostRange)
         fanTriggerEnabled = defaults.bool(forKey: "fanTriggerEnabled")
         fanTriggerSensor = defaults.string(forKey: "fanTriggerSensor").flatMap(TemperatureGroup.init(rawValue:)) ?? .cpu
-        fanTriggerThreshold = defaults.double(forKey: "fanTriggerThreshold")
+        fanTriggerThreshold = Self.clamp(defaults.double(forKey: "fanTriggerThreshold"), to: Self.fanTriggerThresholdRange)
         let triggerMode = defaults.string(forKey: "fanTriggerMode").flatMap(FanMode.init(rawValue:)) ?? .boost
         fanTriggerMode = Self.fanTriggerModes.contains(triggerMode) ? triggerMode : .boost
         autoMemoryClean = defaults.bool(forKey: "autoMemoryClean")
         autoMemoryTrigger = defaults.string(forKey: "autoMemoryTrigger").flatMap(MemoryTrigger.init(rawValue:)) ?? .pressure
-        autoMemoryThreshold = defaults.double(forKey: "autoMemoryThreshold")
-        autoMemoryCooldownMinutes = defaults.double(forKey: "autoMemoryCooldownMinutes")
+        autoMemoryThreshold = Self.clamp(defaults.double(forKey: "autoMemoryThreshold"), to: Self.autoMemoryThresholdRange)
+        autoMemoryCooldownMinutes = Self.nearest(defaults.double(forKey: "autoMemoryCooldownMinutes"), in: Self.autoMemoryCooldowns)
         autoDiskClean = defaults.bool(forKey: "autoDiskClean")
-        autoDiskThresholdGB = defaults.double(forKey: "autoDiskThresholdGB")
+        autoDiskThresholdGB = Self.clamp(defaults.double(forKey: "autoDiskThresholdGB"), to: Self.autoDiskThresholdRange)
         let raw = defaults.stringArray(forKey: "autoDiskCategories") ?? []
         autoDiskCategories = Set(raw.compactMap(CleanupCategory.init(rawValue:))).subtracting([.trash])
+    }
+
+    /// Nearest option; ties keep the earlier (smaller) one. NaN maps to the first.
+    static func nearest(_ value: Double, in options: [Double]) -> Double {
+        options.dropFirst().reduce(options[0]) { abs($1 - value) < abs($0 - value) ? $1 : $0 }
+    }
+
+    static func clamp(_ value: Double, to range: ClosedRange<Double>) -> Double {
+        value.isNaN ? range.lowerBound : min(max(value, range.lowerBound), range.upperBound)
     }
 
     public var anyMenuBarMetric: Bool { showCPU || showMemory || showDisk || showNetwork || showTemperature }

@@ -590,6 +590,23 @@ func runCoreCoverageChecks() {
         return FileCleanup.allocatedSize(of: f.cache.appending(path: "app")) >= 0
     }
     check("FileCleanup sizes a device node as zero") { FileCleanup.allocatedSize(of: URL(fileURLWithPath: "/dev/null")) == 0 }
+    check("FileCleanup keeps an old folder that holds a recent file") {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "leds-age-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let old = Date().addingTimeInterval(-10 * 86_400)
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dir.appending(path: "stale/deep"), withIntermediateDirectories: true)
+        try? fm.createDirectory(at: dir.appending(path: "live/deep"), withIntermediateDirectories: true)
+        fm.createFile(atPath: dir.appending(path: "stale/deep/a").path, contents: Data("x".utf8))
+        fm.createFile(atPath: dir.appending(path: "live/deep/a").path, contents: Data("x".utf8))
+        // Age everything except the file inside "live", children before parents.
+        for path in ["stale/deep/a", "stale/deep", "stale", "live/deep", "live"] {
+            try? fm.setAttributes([.modificationDate: old], ofItemAtPath: dir.appending(path: path).path)
+        }
+        let r = FileCleanup.removeContents(of: [dir], minimumAge: 3 * 86_400)
+        return r.failed == 0 && !fm.fileExists(atPath: dir.appending(path: "stale").path)
+            && fm.fileExists(atPath: dir.appending(path: "live/deep/a").path)
+    }
     check("FileCleanup treats an item without a date as old") {
         FileCleanup.eligible(URL(fileURLWithPath: "/nonexistent-\(UUID().uuidString)"), minimumAge: 1, now: Date())
     }

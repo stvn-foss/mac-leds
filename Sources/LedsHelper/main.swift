@@ -136,9 +136,7 @@ final class Daemon {
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
 
-        var buffer = [UInt8](repeating: 0, count: 256)
-        let n = read(client, &buffer, buffer.count - 1)
-        guard n > 0, let line = String(bytes: buffer.prefix(n), encoding: .utf8),
+        guard let line = HelperSocket.readLine(client, limit: 255),
               let command = HelperCommand(line: line) else {
             reply(client, "ERR bad command")
             return

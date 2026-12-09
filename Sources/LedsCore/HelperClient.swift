@@ -39,16 +39,37 @@ public enum HelperSocket {
         guard writeBytes(fd, line) == line.count else {
             throw HelperError.io("write errno \(errno)")
         }
-        var buffer = [UInt8](repeating: 0, count: 512)
-        let n = read(fd, &buffer, buffer.count)
-        guard n > 0, let reply = String(bytes: buffer.prefix(n), encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) else {
+        guard let reply = readLine(fd, limit: 512)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
             throw HelperError.io("no reply")
         }
         guard reply.hasPrefix("OK") else {
             throw HelperError.rejected(String(reply.dropFirst(4)))
         }
         return reply
+    }
+}
+
+
+extension HelperSocket {
+    /// Reads one newline-terminated line. A stream socket may deliver a
+    /// line in several pieces, so one `read` is not enough. Returns nil on
+    /// error, timeout, EOF before any byte, invalid UTF-8, or a line longer
+    /// than `limit` bytes; a final line without a newline is accepted.
+    public static func readLine(_ fd: Int32, limit: Int) -> String? {
+        var line: [UInt8] = []
+        var chunk = [UInt8](repeating: 0, count: 128)
+        while line.count <= limit {
+            let n = read(fd, &chunk, chunk.count)
+            if n < 0 { return nil }
+            if n == 0 { break }
+            if let end = chunk.prefix(n).firstIndex(of: UInt8(ascii: "\n")) {
+                line += chunk[..<end]
+                return line.count <= limit ? String(bytes: line, encoding: .utf8) : nil
+            }
+            line += chunk.prefix(n)
+        }
+        guard !line.isEmpty, line.count <= limit else { return nil }
+        return String(bytes: line, encoding: .utf8)
     }
 }
 

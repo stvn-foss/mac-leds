@@ -122,6 +122,26 @@ func runHelperClientChecks() {
 
     // MARK: HelperSocket
 
+    /// Writes `pieces` to one end of a socket pair, then closes it, and reads a line from the other.
+    func readLine(_ pieces: [String], limit: Int = 255) -> String? {
+        var fds: [Int32] = [0, 0]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else { return nil }
+        defer { close(fds[0]) }
+        for piece in pieces { _ = Array(piece.utf8).withUnsafeBufferPointer { write(fds[1], $0.baseAddress, $0.count) } }
+        close(fds[1])
+        return HelperSocket.readLine(fds[0], limit: limit)
+    }
+    check("readLine joins a line delivered in pieces and stops at the newline") {
+        readLine(["FAN_", "SET 0 ", "3000\nignored"]) == "FAN_SET 0 3000"
+    }
+    check("readLine accepts a last line without a newline and rejects an empty stream") {
+        readLine(["PING"]) == "PING" && readLine([]) == nil
+    }
+    check("readLine rejects a line over the limit") {
+        readLine([String(repeating: "A", count: 300) + "\n"]) == nil
+            && readLine([String(repeating: "A", count: 300)]) == nil
+            && readLine([String(repeating: "A", count: 255) + "\n"])?.count == 255
+    }
     check("HelperSocket reports notRunning without a helper") {
         setenv("LEDS_HELPER_SOCKET", "/tmp/leds-none-\(UUID().uuidString.prefix(8)).sock", 1)
         defer { unsetenv("LEDS_HELPER_SOCKET") }

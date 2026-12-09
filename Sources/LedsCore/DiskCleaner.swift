@@ -56,13 +56,22 @@ public final class DiskCleaner {
         freed += fileResult.0
         failures += fileResult.1
 
+        var trashUnmeasured = false
         if categories.contains(.trash) {
-            let trashBytes = scans[.trash]?.bytes ?? 0
-            if await emptyTrash() { freed += trashBytes } else { failures += 1 }
+            // Measure now, not from the last scan: the Trash may have changed since.
+            let trash = await Task.detached(priority: .userInitiated) { Self.measure(.trash) }.value
+            if await emptyTrash() {
+                freed += trash.bytes
+                trashUnmeasured = !trash.readable
+            } else {
+                failures += 1
+            }
         }
 
         lastRun = Date()
-        lastResult = "Freed \(Format.file(freed))" + (failures > 0 ? " · \(failures) item(s) in use or protected were skipped" : "")
+        lastResult = "Freed \(Format.file(freed))"
+            + (trashUnmeasured ? " plus the Trash (size unknown without Full Disk Access)" : "")
+            + (failures > 0 ? " · \(failures) item(s) in use or protected were skipped" : "")
         await scan()
         return freed
     }

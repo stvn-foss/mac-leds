@@ -246,7 +246,7 @@ private struct FansTab: View {
                     .pickerStyle(.segmented)
                     LabeledContent("Boost level") {
                         HStack {
-                            Slider(value: $prefs.fanBoostPercent, in: 30...95, step: 5)
+                            Slider(value: $prefs.fanBoostPercent, in: Preferences.fanBoostRange, step: 5)
                             Text("\(Int(prefs.fanBoostPercent))%").monospacedDigit().frame(width: 40, alignment: .trailing)
                         }
                     }
@@ -279,7 +279,7 @@ private struct FansTab: View {
                     }
                     LabeledContent("At or above") {
                         HStack {
-                            Slider(value: $prefs.fanTriggerThreshold, in: 50...100, step: 1)
+                            Slider(value: $prefs.fanTriggerThreshold, in: Preferences.fanTriggerThresholdRange, step: 1)
                             Text(Format.temperature(prefs.fanTriggerThreshold, unit: prefs.temperatureUnit))
                                 .monospacedDigit().frame(width: 44, alignment: .trailing)
                         }
@@ -349,7 +349,7 @@ private struct CleanupTab: View {
                 if prefs.autoMemoryTrigger == .usage {
                     LabeledContent("Threshold") {
                         HStack {
-                            Slider(value: $prefs.autoMemoryThreshold, in: 60...95, step: 5)
+                            Slider(value: $prefs.autoMemoryThreshold, in: Preferences.autoMemoryThresholdRange, step: 5)
                             Text("\(Int(prefs.autoMemoryThreshold))%").monospacedDigit().frame(width: 40, alignment: .trailing)
                         }
                     }
@@ -375,7 +375,7 @@ private struct CleanupTab: View {
                     .accessibilityLabel("Clean when free space drops below")
                 LabeledContent("Free space threshold") {
                     HStack {
-                        Slider(value: $prefs.autoDiskThresholdGB, in: 5...100, step: 5)
+                        Slider(value: $prefs.autoDiskThresholdGB, in: Preferences.autoDiskThresholdRange, step: 5)
                         Text("\(Int(prefs.autoDiskThresholdGB)) GB").monospacedDigit().frame(width: 50, alignment: .trailing)
                     }
                 }

@@ -136,11 +136,14 @@ func runAppModelChecks() {
                 let p = m.preferences
                 p.autoDiskClean = true
                 p.autoDiskThresholdGB = 1_000_000  // free space is always below this
-                p.autoDiskCategories = [.logs]
+                p.autoDiskCategories = [.logs, .trash]  // .trash only reachable by code, never the UI
+                let rec = ScriptRecorder(ScriptResult(status: 0, stderr: ""))
+                rec.install()
+                defer { SystemHooks.appleScript = { await AppleScript.execute($0) } }
                 m.start()
                 let ran = pump(20) { m.automationLog.contains { $0.message.hasPrefix("Auto disk cleanup") } }
                 let logsLeft = (try? FileManager.default.contentsOfDirectory(atPath: root.appending(path: "Library/Logs").path))?.count
-                return ran && logsLeft == 0
+                return ran && logsLeft == 0 && !rec.sources.contains { $0.contains("empty trash") }
             }
         }
     }

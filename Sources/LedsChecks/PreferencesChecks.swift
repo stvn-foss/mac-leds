@@ -10,6 +10,15 @@ func scratchDefaults() -> UserDefaults {
 
 func runPreferencesChecks() {
     MainActor.assumeIsolated {
+        check("Preferences clamps hand-edited values to the ranges Settings offers") {
+            let d = scratchDefaults()
+            d.set(0.0, forKey: "fanTriggerThreshold"); d.set(500.0, forKey: "fanBoostPercent")
+            d.set(0.0, forKey: "autoMemoryThreshold"); d.set(0.0, forKey: "autoMemoryCooldownMinutes")
+            d.set(Double.nan, forKey: "autoDiskThresholdGB")
+            let p = Preferences(defaults: d)
+            return p.fanTriggerThreshold == 50 && p.fanBoostPercent == 95 && p.autoMemoryThreshold == 60
+                && p.autoMemoryCooldownMinutes == 5 && p.autoDiskThresholdGB == 5
+        }
         check("Preferences defaults") {
             let p = Preferences(defaults: scratchDefaults())
             return p.refreshInterval == 5 && !p.monitorAllSensors && p.temperatureUnit == .celsius
