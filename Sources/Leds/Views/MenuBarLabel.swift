@@ -74,8 +74,12 @@ private struct MenuBarContent: View {
             // Network goes last: its width varies the most, so it should not
             // push the fixed-width columns around.
             if let up = s.up, let down = s.down {
-                Column(caption: "↑ UP", value: up, width: 28)
-                Column(caption: "↓ DOWN", value: down, width: 30)
+                VStack(alignment: .trailing, spacing: -2) {
+                    Text("↑ " + up)
+                    Text("↓ " + down)
+                }
+                .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                .frame(width: 36, alignment: .trailing)
             }
         }
         .foregroundStyle(.black)

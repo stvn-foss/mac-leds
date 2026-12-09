@@ -176,8 +176,6 @@ private struct MenuBarTab: View {
                     .accessibilityLabel("Memory usage")
                 Toggle("Disk usage", isOn: $prefs.showDisk)
                     .accessibilityLabel("Disk usage")
-                Toggle("Network upload / download", isOn: $prefs.showNetwork)
-                    .accessibilityLabel("Network upload / download")
                 Toggle("Temperature", isOn: $prefs.showTemperature)
                     .accessibilityLabel("Temperature")
                 Picker("Temperature sensor", selection: $prefs.menuBarTemperature) {
@@ -186,6 +184,8 @@ private struct MenuBarTab: View {
                     }
                 }
                 .disabled(!prefs.showTemperature)
+                Toggle("Network upload / download", isOn: $prefs.showNetwork)
+                    .accessibilityLabel("Network upload / download")
             }
             Section("Preview") {
                 HStack {
@@ -206,6 +206,13 @@ private struct MenuBarTab: View {
 
 private struct FansTab: View {
     @Environment(AppModel.self) private var model
+
+    private var triggerStatus: String {
+        let p = model.preferences
+        let now = Format.temperature(model.monitor.temperatures.groups[p.fanTriggerSensor], unit: p.temperatureUnit)
+        if model.fanTriggerEngaged { return "\(p.fanTriggerMode.title) · \(p.fanTriggerSensor.title) \(now)" }
+        return p.fanTriggerEnabled ? "Watching · \(p.fanTriggerSensor.title) \(now)" : "Off · \(p.fanTriggerSensor.title) \(now)"
+    }
 
     var body: some View {
         @Bindable var prefs = model.preferences
@@ -268,6 +275,36 @@ private struct FansTab: View {
                     }
                 }
                 .disabled(!ready || fans.applying)
+                Section {
+                    Toggle("Speed up fans when hot", isOn: $prefs.fanTriggerEnabled)
+                        .accessibilityLabel("Speed up fans when hot")
+                    Picker("Sensor", selection: $prefs.fanTriggerSensor) {
+                        ForEach(TemperatureGroup.allCases) { g in
+                            Text(g.title).tag(g)
+                        }
+                    }
+                    LabeledContent("At or above") {
+                        HStack {
+                            Slider(value: $prefs.fanTriggerThreshold, in: 50...100, step: 1)
+                            Text(Format.temperature(prefs.fanTriggerThreshold, unit: prefs.temperatureUnit))
+                                .monospacedDigit().frame(width: 44, alignment: .trailing)
+                        }
+                    }
+                    Picker("Switch to", selection: $prefs.fanTriggerMode) {
+                        ForEach(Preferences.fanTriggerModes) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    LabeledContent("Now") {
+                        Text(triggerStatus)
+                            .foregroundStyle(model.fanTriggerEngaged ? .orange : .secondary)
+                    }
+                } header: {
+                    Text("Temperature trigger")
+                } footer: {
+                    Text("Fans return to Auto once the sensor drops \(Int(AutomationRules.fanTriggerHysteresis))°C below the threshold, after at least \(Int(model.fanTriggerMinimumHold)) s. Choosing a mode yourself always takes priority.")
+                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+                .disabled(!ready)
                 Section {
                     Text(ready
                          ? "Fans return to automatic control when you choose Auto, quit Leds, or if Leds stops responding for \(Int(HelperConstants.watchdogSeconds)) seconds."

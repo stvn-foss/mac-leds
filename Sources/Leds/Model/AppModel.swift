@@ -29,6 +29,13 @@ final class AppModel {
     private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
     var launchAtLoginError: String?
 
+    /// True while the temperature trigger holds the fans in its mode.
+    private(set) var fanTriggerEngaged = false
+    @ObservationIgnored private var fanTriggerEngagedAt = Date.distantPast
+    /// Fans stay boosted at least this long once the trigger fires; the
+    /// self-test shortens it.
+    @ObservationIgnored var fanTriggerMinimumHold: TimeInterval = 60
+
     @ObservationIgnored private var lastAutoMemory = Date.distantPast
     @ObservationIgnored private var lastAutoDisk = Date.distantPast
     @ObservationIgnored private var appliedInterval: Double = 0
@@ -69,8 +76,40 @@ final class AppModel {
     private func afterSample() {
         applyInterval()
         fans.heartbeat()
+        runFanTrigger()
         runMemoryAutomation()
         runDiskAutomation()
+    }
+
+    private func runFanTrigger() {
+        let p = preferences
+        // The user picked another mode while the trigger held the fans (or
+        // the trigger's own command failed): the trigger lets go silently.
+        if fanTriggerEngaged, !fans.applying, fans.mode != p.fanTriggerMode {
+            fanTriggerEngaged = false
+            return
+        }
+        let temperature = monitor.temperatures.groups[p.fanTriggerSensor]
+        let input = AutomationRules.FanTriggerInput(
+            enabled: p.fanTriggerEnabled, helperReady: helper.isReady, applying: fans.applying,
+            engaged: fanTriggerEngaged, engagedAt: fanTriggerEngagedAt, userManualMode: fans.mode != .auto,
+            temperature: temperature, thresholdCelsius: p.fanTriggerThreshold, minimumHold: fanTriggerMinimumHold
+        )
+        let reading = Format.temperature(temperature, unit: p.temperatureUnit)
+        switch AutomationRules.fanTrigger(input) {
+        case .none:
+            return
+        case .engage:
+            fanTriggerEngaged = true
+            fanTriggerEngagedAt = Date()
+            let mode = p.fanTriggerMode
+            log("Fans \(mode.title): \(p.fanTriggerSensor.title) at \(reading)")
+            Task { await fans.apply(mode, fans: monitor.fans, boostPercent: p.fanBoostPercent) }
+        case .release:
+            fanTriggerEngaged = false
+            log("Fans Auto: \(p.fanTriggerSensor.title) back to \(reading)")
+            Task { await fans.apply(.auto, fans: monitor.fans, boostPercent: p.fanBoostPercent) }
+        }
     }
 
     private func runMemoryAutomation() {

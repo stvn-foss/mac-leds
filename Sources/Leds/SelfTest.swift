@@ -54,6 +54,28 @@ enum SelfTest {
                 await model.fans.apply(.auto, fans: m.fans, boostPercent: p.fanBoostPercent)
                 let auto = await wait(10) { m.fans.allSatisfy { !$0.isManual } }
                 report(auto && model.fans.mode == .auto, "fans Auto", fanLine(m.fans))
+
+                // Temperature trigger: a threshold below the current CPU
+                // reading must engage Boost; one far above must release it.
+                let saved = (p.fanTriggerEnabled, p.fanTriggerSensor, p.fanTriggerThreshold, p.fanTriggerMode)
+                let savedHold = model.fanTriggerMinimumHold
+                model.fanTriggerMinimumHold = 0
+                p.fanTriggerSensor = .cpu
+                p.fanTriggerMode = .boost
+                p.fanTriggerThreshold = 20
+                p.fanTriggerEnabled = true
+                let cpu = m.temperatures.groups[.cpu] ?? 0
+                let engaged = await wait(40) {
+                    model.fanTriggerEngaged && model.fans.mode == .boost && m.fans.allSatisfy { $0.isManual }
+                }
+                report(engaged, "fan trigger engages", "CPU \(Int(cpu))°C ≥ 20°C → mode \(model.fans.mode.title), \(fanLine(m.fans))")
+                p.fanTriggerThreshold = 120
+                let released = await wait(30) {
+                    !model.fanTriggerEngaged && model.fans.mode == .auto && m.fans.allSatisfy { !$0.isManual }
+                }
+                report(released, "fan trigger releases", "threshold 120°C → mode \(model.fans.mode.title), \(fanLine(m.fans))")
+                (p.fanTriggerEnabled, p.fanTriggerSensor, p.fanTriggerThreshold, p.fanTriggerMode) = saved
+                model.fanTriggerMinimumHold = savedHold
             }
 
             // Free up RAM button.

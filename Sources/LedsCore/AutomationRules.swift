@@ -66,4 +66,55 @@ public enum AutomationRules {
         guard Double(i.availableBytes) < i.thresholdGB * 1_000_000_000 else { return false }
         return now.timeIntervalSince(i.lastRun) >= diskCooldown
     }
+
+    // MARK: - Fan temperature trigger
+
+    /// Degrees below the threshold the sensor must fall before fans are
+    /// released, so a reading hovering at the threshold does not toggle them.
+    public static let fanTriggerHysteresis: Double = 5
+
+    public enum FanTriggerAction: Equatable, Sendable {
+        case none, engage, release
+    }
+
+    public struct FanTriggerInput: Sendable {
+        public var enabled: Bool
+        public var helperReady: Bool
+        /// A fan command is in flight; decide again on the next sample.
+        public var applying: Bool
+        /// The trigger currently holds the fans in its mode.
+        public var engaged: Bool
+        public var engagedAt: Date
+        /// The user picked a manual mode themselves; the trigger never overrides it.
+        public var userManualMode: Bool
+        public var temperature: Double?
+        public var thresholdCelsius: Double
+        /// Minimum time fans stay boosted once engaged.
+        public var minimumHold: TimeInterval
+
+        public init(enabled: Bool, helperReady: Bool, applying: Bool, engaged: Bool, engagedAt: Date,
+                    userManualMode: Bool, temperature: Double?, thresholdCelsius: Double, minimumHold: TimeInterval) {
+            self.enabled = enabled
+            self.helperReady = helperReady
+            self.applying = applying
+            self.engaged = engaged
+            self.engagedAt = engagedAt
+            self.userManualMode = userManualMode
+            self.temperature = temperature
+            self.thresholdCelsius = thresholdCelsius
+            self.minimumHold = minimumHold
+        }
+    }
+
+    public static func fanTrigger(_ i: FanTriggerInput, now: Date = Date()) -> FanTriggerAction {
+        guard i.helperReady, !i.applying else { return .none }
+        if i.engaged {
+            // Turning the trigger off hands the fans straight back.
+            guard i.enabled else { return .release }
+            guard let t = i.temperature, now.timeIntervalSince(i.engagedAt) >= i.minimumHold else { return .none }
+            return t <= i.thresholdCelsius - fanTriggerHysteresis ? .release : .none
+        }
+        guard i.enabled, !i.userManualMode, let t = i.temperature else { return .none }
+        return t >= i.thresholdCelsius ? .engage : .none
+    }
 }

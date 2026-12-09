@@ -294,7 +294,11 @@ private struct QuickActions: View {
                 Text("Applying… the system can take up to 10 s to hand over the fans.")
                     .font(.system(size: 10)).foregroundStyle(.secondary)
             }
-            if externallyControlled {
+            if model.fanTriggerEngaged {
+                Text("\(model.preferences.fanTriggerMode.title) by temperature trigger (\(model.preferences.fanTriggerSensor.title) ≥ \(Format.temperature(model.preferences.fanTriggerThreshold, unit: model.preferences.temperatureUnit)))")
+                    .font(.system(size: 10)).foregroundStyle(.orange)
+            }
+                        if externallyControlled {
                 Text("Fans are in manual mode, set by another app.").font(.system(size: 10)).foregroundStyle(.orange)
             }
         }

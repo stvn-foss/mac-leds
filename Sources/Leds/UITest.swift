@@ -259,6 +259,12 @@ enum UITest {
         report(tab && onTab, "Settings › tab bar", "pressed Menu Bar tab → \(model.settingsTab)")
         try? await Task.sleep(for: .seconds(1))
 
+        let order = axWindow(w).map { root in
+            all(root).map(describe).filter { $0.role == "AXCheckBox" }.map(\.label)
+        } ?? []
+        let expected = ["CPU usage", "Memory usage", "Disk usage", "Temperature", "Network upload / download"]
+        report(order == expected, "Settings › Menu Bar order matches the menu bar", order.joined(separator: ", "))
+
         let showDiskBefore = p.showDisk
         let toggled = press(w, role: .checkBox, "Disk usage")
         let changed = await wait(3) { p.showDisk != showDiskBefore }
@@ -285,6 +291,16 @@ enum UITest {
         press(w, role: .checkBox, "Clean when free space drops below")
         let autoBack = await wait(3) { p.autoDiskClean == autoBefore }
         report(autoPressed && autoChanged && autoBack, "Settings › Cleanup › auto disk toggle", "flipped and restored to \(autoBefore)")
+
+        press(w, role: .button, "Fans")
+        try? await Task.sleep(for: .seconds(1))
+        let triggerBefore = p.fanTriggerEnabled
+        let triggerPressed = press(w, role: .checkBox, "Speed up fans when hot")
+        let triggerChanged = await wait(3) { p.fanTriggerEnabled != triggerBefore }
+        press(w, role: .checkBox, "Speed up fans when hot")
+        let triggerBack = await wait(3) { p.fanTriggerEnabled == triggerBefore }
+        report(triggerPressed && triggerChanged && triggerBack, "Settings › Fans › temperature trigger toggle",
+               "flipped and restored to \(triggerBefore)")
 
         press(w, role: .button, "Sensors")
         try? await Task.sleep(for: .seconds(1))

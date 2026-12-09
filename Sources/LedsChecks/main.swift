@@ -273,6 +273,24 @@ check("summary sensors keep SoC dies") { TemperatureReader.isSummarySensor("PMU 
 check("summary sensors keep NAND") { TemperatureReader.isSummarySensor("NAND CH0 temp") }
 check("summary sensors drop other die sensors") { !TemperatureReader.isSummarySensor("PMU tdev1") }
 
+func trigger(enabled: Bool = true, engaged: Bool = false, since: TimeInterval = 600, user: Bool = false,
+             temp: Double?, threshold: Double = 80, applying: Bool = false) -> AutomationRules.FanTriggerAction {
+    AutomationRules.fanTrigger(.init(
+        enabled: enabled, helperReady: true, applying: applying, engaged: engaged,
+        engagedAt: Date().addingTimeInterval(-since), userManualMode: user, temperature: temp,
+        thresholdCelsius: threshold, minimumHold: 60
+    ))
+}
+check("fan trigger engages at the threshold") { trigger(temp: 80) == .engage }
+check("fan trigger stays idle below the threshold") { trigger(temp: 79) == .none }
+check("fan trigger never overrides a mode the user picked") { trigger(user: true, temp: 95) == .none }
+check("fan trigger waits while a fan command is in flight") { trigger(temp: 95, applying: true) == .none }
+check("fan trigger ignores a missing sensor") { trigger(temp: nil) == .none }
+check("fan trigger holds inside the hysteresis band") { trigger(engaged: true, temp: 76) == .none }
+check("fan trigger releases below threshold minus hysteresis") { trigger(engaged: true, temp: 75) == .release }
+check("fan trigger holds for the minimum time") { trigger(engaged: true, since: 30, temp: 40) == .none }
+check("fan trigger releases when switched off") { trigger(enabled: false, engaged: true, temp: 95) == .release }
+
 if let smc = try? SMC() {
     check("live: SMC enumerates keys") { smc.keyCount() > 0 }
     let fans = smc.fans()

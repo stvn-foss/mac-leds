@@ -37,6 +37,13 @@ final class Preferences {
 
     var fanBoostPercent: Double { didSet { defaults.set(fanBoostPercent, forKey: "fanBoostPercent") } }
 
+    static let fanTriggerModes: [FanMode] = [.boost, .max]
+    var fanTriggerEnabled: Bool { didSet { defaults.set(fanTriggerEnabled, forKey: "fanTriggerEnabled") } }
+    var fanTriggerSensor: TemperatureGroup { didSet { defaults.set(fanTriggerSensor.rawValue, forKey: "fanTriggerSensor") } }
+    /// Stored in °C whatever the display unit.
+    var fanTriggerThreshold: Double { didSet { defaults.set(fanTriggerThreshold, forKey: "fanTriggerThreshold") } }
+    var fanTriggerMode: FanMode { didSet { defaults.set(fanTriggerMode.rawValue, forKey: "fanTriggerMode") } }
+
     var autoMemoryClean: Bool { didSet { defaults.set(autoMemoryClean, forKey: "autoMemoryClean") } }
     var autoMemoryTrigger: MemoryTrigger { didSet { defaults.set(autoMemoryTrigger.rawValue, forKey: "autoMemoryTrigger") } }
     var autoMemoryThreshold: Double { didSet { defaults.set(autoMemoryThreshold, forKey: "autoMemoryThreshold") } }
@@ -60,6 +67,10 @@ final class Preferences {
             "showTemperature": true,
             "menuBarTemperature": TemperatureGroup.cpu.rawValue,
             "fanBoostPercent": 70.0,
+            "fanTriggerEnabled": false,
+            "fanTriggerSensor": TemperatureGroup.cpu.rawValue,
+            "fanTriggerThreshold": 80.0,
+            "fanTriggerMode": FanMode.boost.rawValue,
             "autoMemoryClean": false,
             "autoMemoryTrigger": MemoryTrigger.pressure.rawValue,
             "autoMemoryThreshold": 85.0,
@@ -80,6 +91,11 @@ final class Preferences {
         showTemperature = defaults.bool(forKey: "showTemperature")
         menuBarTemperature = TemperatureGroup(rawValue: defaults.string(forKey: "menuBarTemperature") ?? "") ?? .cpu
         fanBoostPercent = defaults.double(forKey: "fanBoostPercent")
+        fanTriggerEnabled = defaults.bool(forKey: "fanTriggerEnabled")
+        fanTriggerSensor = TemperatureGroup(rawValue: defaults.string(forKey: "fanTriggerSensor") ?? "") ?? .cpu
+        fanTriggerThreshold = defaults.double(forKey: "fanTriggerThreshold")
+        let triggerMode = FanMode(rawValue: defaults.string(forKey: "fanTriggerMode") ?? "") ?? .boost
+        fanTriggerMode = Self.fanTriggerModes.contains(triggerMode) ? triggerMode : .boost
         autoMemoryClean = defaults.bool(forKey: "autoMemoryClean")
         autoMemoryTrigger = MemoryTrigger(rawValue: defaults.string(forKey: "autoMemoryTrigger") ?? "") ?? .pressure
         autoMemoryThreshold = defaults.double(forKey: "autoMemoryThreshold")
