@@ -327,6 +327,7 @@ runAppValueChecks()
 runPreferencesChecks()
 runSamplerChecks()
 runHelperClientChecks()
+runDiskCleanerChecks()
 runHelperDaemonChecks()
 
 print("\n\(passed) passed, \(failures) failed")

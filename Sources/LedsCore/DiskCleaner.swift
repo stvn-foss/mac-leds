@@ -13,7 +13,7 @@ public final class DiskCleaner {
     public var selection: Set<CleanupCategory> = [.userCaches, .logs, .temporary]
 
     public var selectedBytes: Int64 {
-        selection.reduce(0) { $0 + ((scans[$1]?.installed ?? false) ? scans[$1]?.bytes ?? 0 : 0) }
+        selection.reduce(0) { $0 + (scans[$1].map { $0.installed ? $0.bytes : 0 } ?? 0) }
     }
 
     /// Developer tools found on this Mac, in display order.
@@ -148,12 +148,16 @@ public enum DockerCLI {
         // Drain stdout while the process runs: prune lists every deleted
         // layer and would block once the 64 KB pipe buffer fills.
         let collected = OutputBox()
-        let reader = Thread { collected.data = out.fileHandleForReading.readDataToEndOfFile() }
+        let drained = DispatchSemaphore(value: 0)
+        let reader = Thread {
+            collected.data = out.fileHandleForReading.readDataToEndOfFile()
+            drained.signal()
+        }
         reader.start()
         let deadline = Date().addingTimeInterval(SystemHooks.dockerTimeout)
         while p.isRunning, Date() < deadline { usleep(50_000) }
         if p.isRunning { p.terminate(); p.waitUntilExit(); return nil }
-        while !reader.isFinished { usleep(10_000) }
+        drained.wait()
         return p.terminationStatus == 0 ? String(decoding: collected.data, as: UTF8.self) : nil
     }
 }
