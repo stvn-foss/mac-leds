@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Runs `Leds --uitest safe` against a seeded scratch cleanup root.
-# Safe mode skips the launch-at-login toggle, and Free up RAM when the helper
-# is absent (it would show an admin prompt). With the helper installed the
-# fan steps really force Boost/Max and then restore Auto.
+# Runs `Leds --uitest` and `Leds --selftest` against the fake system
+# (LEDS_FAKE_SYSTEM=1): simulated helper and fans, recorded AppleScript,
+# in-memory login items, scratch settings and a seeded scratch cleanup
+# root. Nothing on the Mac changes; only the windows appear on screen.
 # Usage: scripts/uitest.sh [path/to/Leds]   (default: debug build)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -14,4 +14,7 @@ seed Library/Caches/demo
 seed Library/Logs/demo
 seed Library/Developer/Xcode/DerivedData/demo
 seed .npm/_cacache/demo
-LEDS_CLEANUP_ROOT="$root" "$app" --uitest safe
+export LEDS_FAKE_SYSTEM=1 LEDS_CLEANUP_ROOT="$root"
+"$app" --uitest
+seed Library/Caches/demo
+"$app" --selftest

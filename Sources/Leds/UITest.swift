@@ -125,6 +125,7 @@ enum UITest {
             await settingsControls(model: model)
             await settingsTabsAndOptions(model: model)
             await settingsButton(popover)
+            if FakeSystem.requested { await fakeSystemFlows(model: model) }
             // Last: its extra dropdown window replaces the one SettingsPresenter hides.
             await withoutHelper(model: model)
 
@@ -413,8 +414,12 @@ enum UITest {
     private static func withoutHelper(model: AppModel) async {
         let p = model.preferences
         setenv("LEDS_HELPER_SOCKET", "/tmp/leds-uitest-no-helper.sock", 1)
+        // In fake-system runs the helper is in-process: cut that link too.
+        let transport = SystemHooks.helperTransport
+        if transport != nil { SystemHooks.helperTransport = { _, _ in throw HelperError.notRunning } }
         defer {
             unsetenv("LEDS_HELPER_SOCKET")
+            SystemHooks.helperTransport = transport
             model.helper.refresh()
         }
         model.helper.refresh()
@@ -433,7 +438,14 @@ enum UITest {
         // Only press Install when no helper is bundled: then it reports the
         // missing file. With a bundled helper it would ask for a password.
         let bundled = Bundle.main.bundleURL.appending(path: "Contents/MacOS/LedsHelper")
-        if FileManager.default.isExecutableFile(atPath: bundled.path) {
+        if FakeSystem.requested {
+            // The fake AppleScript runner accepts the install script without a prompt.
+            model.helper.lastError = nil
+            let pressed = press(w, role: .button, "Install Helper")
+            let ran = await wait(5) { FakeSystem.scripts.last?.contains("launchctl bootstrap system") == true }
+            report(installShown && pressed && ran && model.helper.lastError == nil, "Settings › General › Install Helper (fake system)",
+                   FakeSystem.scripts.last.map { String($0.prefix(60)) } ?? "no script")
+        } else if FileManager.default.isExecutableFile(atPath: bundled.path) {
             print("SKIP Settings › General › Install Helper: bundled helper present, would show an admin prompt")
             report(installShown, "Settings › General › Install Helper button", "shown")
         } else {
@@ -468,5 +480,43 @@ enum UITest {
         (p.showCPU, p.showMemory, p.showDisk, p.showNetwork, p.showTemperature) = shown
         report(iconOnly, "menu bar label falls back to the app icon", "all metrics hidden, then restored")
         label.close()
+    }
+
+    /// Controls that act outside the app, pressed only against the fake system:
+    /// Uninstall Helper, Free Up RAM Now in Settings, and the temperature
+    /// trigger driving the simulated fans.
+    private static func fakeSystemFlows(model: AppModel) async {
+        let p = model.preferences
+        model.settingsTab = .general
+        let w = show(SettingsView().environment(model), title: "UITest Settings Fake System", at: NSPoint(x: 600, y: 160))
+        try? await Task.sleep(for: .seconds(1))
+        let uninstalled = press(w, role: .button, "Uninstall Helper")
+        let removed = await wait(5) { FakeSystem.scripts.last?.contains("/bin/rm -f") == true }
+        report(uninstalled && removed, "Settings › General › Uninstall Helper (fake system)",
+               FakeSystem.scripts.last.map { String($0.prefix(60)) } ?? "no script")
+        _ = await wait(5) { model.helper.isReady }
+
+        press(w, role: .button, "Cleanup")
+        try? await Task.sleep(for: .seconds(1))
+        let before = model.memoryCleaner.lastRun
+        let freed = press(w, role: .button, "Free Up RAM Now")
+        let done = await wait(10) { model.memoryCleaner.lastRun != before && !model.memoryCleaner.running }
+        report(freed && done, "Settings › Cleanup › Free Up RAM Now (fake system)", model.memoryCleaner.lastResult ?? "no result")
+        w.close()
+
+        let saved = (p.fanTriggerEnabled, p.fanTriggerThreshold)
+        let savedHold = model.fanTriggerMinimumHold
+        model.fanTriggerMinimumHold = 0
+        p.fanTriggerThreshold = 1
+        p.fanTriggerEnabled = true
+        let dropdown = show(PopoverView().environment(model), title: "UITest Dropdown Fake System", at: NSPoint(x: 160, y: 180))
+        let engaged = await wait(20) { model.fanTriggerEngaged }
+        let banner = await wait(5) { find(dropdown, role: "AXStaticText", "by temperature trigger") != nil }
+        (p.fanTriggerEnabled, p.fanTriggerThreshold) = saved
+        let released = await wait(20) { !model.fanTriggerEngaged && model.fans.mode == .auto }
+        model.fanTriggerMinimumHold = savedHold
+        report(engaged && banner && released, "dropdown shows the temperature trigger (fake system)",
+               "engaged \(engaged), banner \(banner), released \(released)")
+        dropdown.close()
     }
 }
