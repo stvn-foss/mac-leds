@@ -680,8 +680,8 @@ func runAppValueChecks() {
         ]
     }
     check("HelperState titles") {
-        [HelperState.unknown, .notInstalled, .outdated(installed: 1), .running].map(\.title)
-            == ["Checking…", "Not installed", "Outdated (v1)", "Running"]
+        [HelperState.unknown, .notInstalled, .outdated(installed: 1), .running, .unresponsive].map(\.title)
+            == ["Checking…", "Not installed", "Outdated (v1)", "Running", "Not responding"]
     }
     check("shellQuote escapes single quotes") { shellQuote("it's") == #"'it'\''s'"# }
     check("FanMode ids and titles") {

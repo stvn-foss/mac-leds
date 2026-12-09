@@ -35,7 +35,7 @@ Fan control and automatic RAM cleanup need root. Settings → General → **Inst
 - `/Library/PrivilegedHelperTools/com.leds.helper` (the bundled `LedsHelper`)
 - `/Library/LaunchDaemons/com.leds.helper.plist`
 
-The daemon listens on `/var/run/com.leds.helper.sock` (mode `0600`, owned by the installing user), checks the peer UID per connection, and accepts only `PING`, `FAN_SET <id> <rpm>`, `FAN_AUTO <id>`, `FAN_AUTO_ALL`, `PURGE`. RPM is clamped to the firmware min/max; a fan whose min/max cannot be read is refused.
+The daemon listens on `/var/run/com.leds.helper.sock` (mode `0600`, owned by the installing user), checks the peer UID per connection, and accepts only `PING`, `FAN_SET <id> <rpm>`, `FAN_AUTO <id>`, `FAN_AUTO_ALL`, `PURGE`. RPM is clamped to the firmware min/max; a fan whose min/max cannot be read is refused. Connections are served concurrently (up to 8; more get `ERR busy`), so `PING` answers during a slow fan set or purge, and only one `PURGE` runs at a time.
 
 Fan safety:
 
@@ -64,7 +64,7 @@ Symbolic links are deleted, never followed. Automatic disk cleanup runs at most 
 swift run LedsChecks
 ```
 
-254 checks: everything in LedsCore (helper protocol and engine, SMC and HID decoding through injected fakes, fans, samplers, preferences, cleanup, the helper client, fan and memory controllers, and AppModel automation against an in-process fake helper), plus the LedsHelper daemon run as a child process on a scratch socket. None of them touch the installed helper, your settings, login items or the Trash.
+265 checks: everything in LedsCore (helper protocol and engine, SMC and HID decoding through injected fakes, fans, samplers, preferences, cleanup, the helper client, fan and memory controllers, and AppModel automation against an in-process fake helper), plus the LedsHelper daemon run as a child process on a scratch socket. None of them touch the installed helper, your settings, login items or the Trash.
 
 `scripts/coverage.sh [paths…]` runs the checks with coverage and prints an llvm-cov report (default: `Sources/LedsCore`).
 

@@ -101,6 +101,8 @@ public enum HelperState: Equatable {
     case notInstalled
     case outdated(installed: Int)
     case running
+    /// The daemon accepted the connection but did not answer in time.
+    case unresponsive
 
     public var title: String {
         switch self {
@@ -108,6 +110,7 @@ public enum HelperState: Equatable {
         case .notInstalled: return "Not installed"
         case .outdated(let v): return "Outdated (v\(v))"
         case .running: return "Running"
+        case .unresponsive: return "Not responding"
         }
     }
 }

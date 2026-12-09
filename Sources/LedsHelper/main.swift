@@ -93,13 +93,30 @@ final class Daemon {
         log("listening on \(HelperConstants.socketPath) for uid \(allowedUID)")
 
         while true {
-            // A failed accept (-1) falls through: getpeereid rejects it and
-            // the reply and close on -1 are no-ops.
             let client = accept(fd, nil, nil)
-            handle(client)
-            close(client)
+            guard client >= 0 else { continue }
+            // A client that hangs up before the reply must not kill the daemon.
+            var on: Int32 = 1
+            setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+            // Connections are served concurrently so a slow fan set or purge
+            // never delays a PING. The cap bounds threads a local client can
+            // tie up; past it the connection is refused immediately.
+            guard connectionSlots.wait(timeout: .now()) == .success else {
+                reply(client, "ERR busy")
+                close(client)
+                continue
+            }
+            connections.async { [self] in
+                defer { connectionSlots.signal() }
+                handle(client)
+                close(client)
+            }
         }
     }
+
+    private let connections = DispatchQueue(label: "leds.helper.connections", attributes: .concurrent)
+    private let connectionSlots = DispatchSemaphore(value: Daemon.maxConnections)
+    static let maxConnections = 8
 
     /// Message is built eagerly (not an autoclosure): these run once at startup.
     private func require(_ ok: Bool, _ message: String) {
@@ -117,6 +134,7 @@ final class Daemon {
         }
         var timeout = timeval(tv_sec: 2, tv_usec: 0)
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
 
         var buffer = [UInt8](repeating: 0, count: 256)
         let n = read(client, &buffer, buffer.count - 1)

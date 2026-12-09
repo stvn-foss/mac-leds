@@ -245,6 +245,46 @@ check("engine: restart with fans left forced arms the watchdog") {
     return !early && late && !hw.state[0].isManual
 }
 
+/// Blocks `setFan` until released, to hold the engine's hardware lock.
+final class SlowFans: FanHardware, @unchecked Sendable {
+    let entered = DispatchSemaphore(value: 0)
+    let release = DispatchSemaphore(value: 0)
+    func fans() -> [FanInfo] { [] }
+    func setFan(_ id: Int, rpm: Double) throws { entered.signal(); release.wait() }
+    func setFanAuto(_ id: Int) throws {}
+    func setAllFansAuto() throws {}
+}
+
+check("engine: PING answers while a fan write holds the hardware") {
+    let hw = SlowFans()
+    let engine = HelperEngine(hardware: hw, now: t0) { 0 }
+    DispatchQueue.global().async { _ = engine.execute(.fanSet(id: 0, rpm: 3000), now: t0) }
+    hw.entered.wait()
+    let answered = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async { _ = engine.execute(.ping, now: t0); answered.signal() }
+    let ok = answered.wait(timeout: .now() + 1) == .success
+    hw.release.signal()
+    return ok
+}
+
+check("engine: a second PURGE is refused while one runs") {
+    let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+    let blockOnce = NSLock()  // held only by the first purge
+    var blocked = false
+    let engine = HelperEngine(hardware: FakeFans(), now: t0) {
+        let first = blockOnce.withLock { defer { blocked = true }; return !blocked }
+        if first { entered.signal(); release.wait() }
+        return 0
+    }
+    let first = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async { _ = engine.execute(.purge, now: t0); first.signal() }
+    entered.wait()
+    let second = engine.execute(.purge, now: t0)
+    release.signal()
+    first.wait()
+    return second == "ERR purge already running" && engine.execute(.purge, now: t0) == "OK"
+}
+
 check("engine: PURGE maps exit status to OK / ERR") {
     let ok = HelperEngine(hardware: FakeFans(), now: t0) { 0 }.execute(.purge, now: t0)
     let bad = HelperEngine(hardware: FakeFans(), now: t0) { 3 }.execute(.purge, now: t0)

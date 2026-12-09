@@ -173,6 +173,31 @@ func runHelperClientChecks() {
             let missing = pump { m.state == .notInstalled }
             return ready && outdated && noVersion && missing
         }
+        check("HelperManager probe: no answer is unresponsive, not missing") {
+            let silent = FakeHelperServer { _ in nil }
+            defer { silent.stop() }
+            return HelperManager.probe(previous: .unknown) == .unresponsive
+                && HelperManager.probe(previous: .notInstalled) == .unresponsive
+        }
+        check("HelperManager probe: a running helper survives one slow answer") {
+            let silent = FakeHelperServer { _ in nil }
+            defer { silent.stop() }
+            return HelperManager.probe(previous: .running) == .running
+        }
+        check("HelperManager ignores a refresh that finishes after a newer one") {
+            let slow = FakeHelperServer { _ in Thread.sleep(forTimeInterval: 0.5); return "OK 1" }
+            let m = HelperManager()
+            m.refresh()
+            Thread.sleep(forTimeInterval: 0.1)  // the slow probe is now in flight
+            slow.stop()
+            let fast = okHelper()
+            defer { fast.stop() }
+            m.refresh()
+            let running = pump { m.state == .running }
+            Thread.sleep(forTimeInterval: 0.6)
+            _ = pump(0.2) { false }
+            return running && m.state == .running
+        }
         check("HelperManager install reports a missing bundled helper") {
             // LedsChecks is not an app bundle, so the default location has no helper.
             SystemHooks.bundledHelper = nil

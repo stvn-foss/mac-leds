@@ -63,18 +63,32 @@ public final class HelperManager {
 
     public var isReady: Bool { state == .running }
 
+    @ObservationIgnored private var refreshGeneration = 0
+
     public func refresh() {
+        refreshGeneration += 1
+        let generation = refreshGeneration
+        let previous = state
         Task {
-            let result = await Task.detached { () -> HelperState in
-                do {
-                    let reply = try HelperSocket.send(.ping, timeout: 2)
-                    let version = reply.split(separator: " ").last.flatMap { Int($0) } ?? 0
-                    return version == HelperConstants.version ? .running : .outdated(installed: version)
-                } catch {
-                    return .notInstalled
-                }
-            }.value
+            let result = await Task.detached { Self.probe(previous: previous) }.value
+            // Only the newest refresh decides; an older, slower probe is stale.
+            guard generation == refreshGeneration else { return }
             state = result
+        }
+    }
+
+    /// Maps a PING outcome to a state. Only a refused connection means the
+    /// helper is absent; a timeout means it is busy or hung, and a helper
+    /// that was running stays running through one slow answer.
+    nonisolated static func probe(previous: HelperState) -> HelperState {
+        do {
+            let reply = try HelperSocket.send(.ping, timeout: 2)
+            let version = reply.split(separator: " ").last.flatMap { Int($0) } ?? 0
+            return version == HelperConstants.version ? .running : .outdated(installed: version)
+        } catch HelperError.notRunning {
+            return .notInstalled
+        } catch {
+            return previous == .running ? .running : .unresponsive
         }
     }
 

@@ -13,15 +13,23 @@ public protocol FanHardware: AnyObject {
 extension SMC: FanHardware {}
 
 /// Command handling and fan-safety state for LedsHelper, independent of
-/// sockets and timers. Thread-safe: the daemon calls it from its accept loop,
-/// watchdog timer and signal handler.
+/// sockets and timers. Thread-safe: the daemon calls it concurrently from
+/// its connection handlers, watchdog timer and signal handler.
+///
+/// Locking: `stateLock` guards `lastContact` and `forcedByUs` and is only
+/// held for field access, so `PING` never waits behind hardware.
+/// `hardwareLock` serializes SMC work (a fan set may retry for 20 s).
+/// `purgeLock` lets one purge run at a time without blocking fan commands.
+/// Order when nested: hardwareLock, then stateLock.
 public final class HelperEngine: @unchecked Sendable {
     private let hardware: FanHardware
     private let purge: () throws -> Int32
     private let log: (String) -> Void
-    private let lock = NSLock()
-    private var lastContact: Date
     private let persistForced: (Bool) -> Void
+    private let stateLock = NSLock()
+    private let hardwareLock = NSLock()
+    private let purgeLock = NSLock()
+    private var lastContact: Date
     /// Persisted through `persistForced` so a restarted daemon still knows
     /// the fans it left forced and the watchdog can hand them back.
     private var forcedByUs: Bool {
@@ -48,32 +56,36 @@ public final class HelperEngine: @unchecked Sendable {
 
     /// True while a fan speed set through this helper is still in effect.
     public var fansForcedByUs: Bool {
-        lock.lock(); defer { lock.unlock() }
-        return forcedByUs
+        stateLock.withLock { forcedByUs }
     }
 
     public func execute(_ command: HelperCommand, now: Date = Date()) -> String {
-        lock.lock(); defer { lock.unlock() }
-        lastContact = now
+        stateLock.withLock { lastContact = max(lastContact, now) }
         do {
             switch command {
             case .ping:
                 return "OK \(HelperConstants.version)"
-            case .fanSet(let id, let rpm):
-                try hardware.setFan(id, rpm: rpm)
-                forcedByUs = true
-                return "OK"
-            case .fanAuto(let id):
-                try hardware.setFanAuto(id)
-                forcedByUs = forcedByUs && hardware.fans().contains { $0.isManual }
-                return "OK"
-            case .fanAutoAll:
-                try hardware.setAllFansAuto()
-                forcedByUs = false
-                return "OK"
             case .purge:
+                guard purgeLock.try() else { return "ERR purge already running" }
+                defer { purgeLock.unlock() }
                 let status = try purge()
                 return status == 0 ? "OK" : "ERR purge exited \(status)"
+            case .fanSet(let id, let rpm):
+                return try withHardware {
+                    try hardware.setFan(id, rpm: rpm)
+                    setForced(true)
+                }
+            case .fanAuto(let id):
+                return try withHardware {
+                    try hardware.setFanAuto(id)
+                    let anyManual = hardware.fans().contains { $0.isManual }
+                    setForced(fansForcedByUs && anyManual)
+                }
+            case .fanAutoAll:
+                return try withHardware {
+                    try hardware.setAllFansAuto()
+                    setForced(false)
+                }
             }
         } catch {
             return "ERR \(error)"
@@ -85,18 +97,33 @@ public final class HelperEngine: @unchecked Sendable {
     /// Returns true when it restored.
     @discardableResult
     public func watchdogTick(now: Date = Date()) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        guard forcedByUs, now.timeIntervalSince(lastContact) > HelperConstants.watchdogSeconds else { return false }
+        hardwareLock.lock(); defer { hardwareLock.unlock() }
+        // Checked after taking hardwareLock: a fan command that finished
+        // while we waited has refreshed lastContact.
+        let expired = stateLock.withLock {
+            forcedByUs && now.timeIntervalSince(lastContact) > HelperConstants.watchdogSeconds
+        }
+        guard expired else { return false }
         try? hardware.setAllFansAuto()
-        forcedByUs = false
+        setForced(false)
         log("app stopped checking in; restored automatic fan control")
         return true
     }
 
     /// Called on SIGTERM/SIGINT (uninstall, launchd stop).
     public func shutdown() {
-        lock.lock(); defer { lock.unlock() }
-        if forcedByUs { try? hardware.setAllFansAuto() }
-        forcedByUs = false
+        hardwareLock.lock(); defer { hardwareLock.unlock() }
+        if fansForcedByUs { try? hardware.setAllFansAuto() }
+        setForced(false)
+    }
+
+    private func withHardware(_ body: () throws -> Void) throws -> String {
+        hardwareLock.lock(); defer { hardwareLock.unlock() }
+        try body()
+        return "OK"
+    }
+
+    private func setForced(_ value: Bool) {
+        stateLock.withLock { forcedByUs = value }
     }
 }
