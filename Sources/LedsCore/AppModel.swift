@@ -44,6 +44,10 @@ public final class AppModel {
     /// Fans stay boosted at least this long once the trigger fires; the
     /// self-test shortens it.
     @ObservationIgnored public var fanTriggerMinimumHold: TimeInterval = 60
+    /// Wait after a failed engage, so a helper that keeps refusing is not
+    /// asked again (and the log not appended to) on every sample.
+    @ObservationIgnored public var fanTriggerRetryDelay: TimeInterval = 60
+    @ObservationIgnored private var fanTriggerRetryAfter = Date.distantPast
 
     @ObservationIgnored private var lastAutoMemory = Date.distantPast
     @ObservationIgnored private var lastAutoDisk = Date.distantPast
@@ -109,7 +113,8 @@ public final class AppModel {
         let input = AutomationRules.FanTriggerInput(
             enabled: p.fanTriggerEnabled, helperReady: helper.isReady, applying: fans.applying,
             engaged: fanTriggerEngaged, engagedAt: fanTriggerEngagedAt, userManualMode: fans.mode != .auto,
-            temperature: temperature, thresholdCelsius: p.fanTriggerThreshold, minimumHold: fanTriggerMinimumHold
+            temperature: temperature, thresholdCelsius: p.fanTriggerThreshold, minimumHold: fanTriggerMinimumHold,
+            retryAfter: fanTriggerRetryAfter
         )
         let reading = Format.temperature(temperature, unit: p.temperatureUnit)
         switch AutomationRules.fanTrigger(input) {
@@ -120,11 +125,26 @@ public final class AppModel {
             fanTriggerEngagedAt = Date()
             let mode = p.fanTriggerMode
             log("Fans \(mode.title): \(p.fanTriggerSensor.title) at \(reading)")
-            Task { await fans.apply(mode, fans: monitor.fans, boostPercent: p.fanBoostPercent) }
+            Task {
+                await fans.apply(mode, fans: monitor.fans, boostPercent: p.fanBoostPercent)
+                guard fans.mode != mode else { return }
+                // The next sample lets go (mode differs); hold off re-engaging.
+                fanTriggerRetryAfter = Date().addingTimeInterval(fanTriggerRetryDelay)
+                log("Fans \(mode.title) failed: \(fans.lastError ?? "unknown error"); retrying in \(Int(fanTriggerRetryDelay)) s")
+            }
         case .release:
             fanTriggerEngaged = false
             log("Fans Auto: \(p.fanTriggerSensor.title) back to \(reading)")
-            Task { await fans.apply(.auto, fans: monitor.fans, boostPercent: p.fanBoostPercent) }
+            let mode = p.fanTriggerMode
+            Task {
+                await fans.apply(.auto, fans: monitor.fans, boostPercent: p.fanBoostPercent)
+                guard fans.mode == mode else { return }
+                // Still boosted: keep owning the fans and retry the release
+                // once the minimum hold has passed again.
+                fanTriggerEngaged = true
+                fanTriggerEngagedAt = Date()
+                log("Fans Auto failed: \(fans.lastError ?? "unknown error"); retrying")
+            }
         }
     }
 

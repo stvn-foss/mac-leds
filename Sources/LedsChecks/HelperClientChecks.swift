@@ -290,6 +290,32 @@ func runHelperClientChecks() {
             return f.lastError == "Helper refused the request: busy" && f.mode == .auto
         }
 
+        check("FanController rolls back a manual mode that failed part-way") {
+            let server = FakeHelperServer { $0 == "FAN_SET 1 6000" ? "ERR busy" : $0 == "PING" ? "OK \(HelperConstants.version)" : "OK" }
+            defer { server.stop() }
+            let helper = HelperManager()
+            helper.refresh()
+            pump { helper.isReady }
+            let f = FanController(helper: helper)
+            let fans = [0, 1].map { FanInfo(id: $0, current: 0, minimum: 2000, maximum: 6000, target: 0, isManual: false) }
+            _ = runAsync { await f.apply(.max, fans: fans, boostPercent: 50) }
+            return f.mode == .auto && !f.mayBeForced && f.lastError == "Helper refused the request: busy"
+                && server.requests == ["PING", "FAN_SET 0 6000", "FAN_SET 1 6000", "FAN_AUTO_ALL"]
+        }
+        check("FanController still restores on quit when the rollback failed") {
+            let server = FakeHelperServer { $0 == "PING" ? "OK \(HelperConstants.version)" : "ERR busy" }
+            defer { server.stop() }
+            let helper = HelperManager()
+            helper.refresh()
+            pump { helper.isReady }
+            let f = FanController(helper: helper)
+            let fan = FanInfo(id: 0, current: 0, minimum: 2000, maximum: 6000, target: 0, isManual: false)
+            _ = runAsync { await f.apply(.max, fans: [fan], boostPercent: 50) }
+            let flagged = f.mode == .auto && f.mayBeForced
+            f.restoreAutoBlocking()
+            return flagged && server.requests.last == "FAN_AUTO_ALL" && server.requests.filter { $0 == "FAN_AUTO_ALL" }.count == 2
+        }
+
         // MARK: MemoryCleaner
 
         check("MemoryCleaner purges through a ready helper") {

@@ -64,3 +64,66 @@ func runProcessChecks() {
     print(String(format: "  process read cost: %.1f ms for %d processes", Date().timeIntervalSince(start) * 1000, all.count))
     check("live: sees more than a handful of processes") { all.count > 10 }
 }
+
+func runAdvisorChecks() {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    let gb: UInt64 = 1 << 30
+    func app(_ name: String, cpu: Double = 0, mem: UInt64 = 0, count: Int = 1) -> AppUsage {
+        AppUsage(name: name, cpuPercent: cpu, footprint: mem, processCount: count, leadPid: 42)
+    }
+    func run(_ steps: [(TimeInterval, [AppUsage])], memory: MemorySample = MemorySample()) -> [Advice] {
+        var advisor = ResourceAdvisor()
+        var last: [Advice] = []
+        for (offset, apps) in steps { last = advisor.update(apps: apps, memory: memory, now: t0 + offset) }
+        return last
+    }
+
+    check("advisor: hot CPU below the duration says nothing") {
+        run([(0, [app("Xcode", cpu: 95)]), (60, [app("Xcode", cpu: 95)])]).isEmpty
+    }
+    check("advisor: CPU held for 2 min is reported with its numbers") {
+        let a = run([(0, [app("Xcode", cpu: 95)]), (120, [app("Xcode", cpu: 95)])])
+        return a.first?.kind == .sustainedCPU && a.first?.finding == "Xcode has used 95% CPU for 2 min." && a.first?.leadPid == 42
+    }
+    check("advisor: a cool sample resets the CPU clock") {
+        run([(0, [app("Xcode", cpu: 95)]), (60, [app("Xcode", cpu: 10)]), (130, [app("Xcode", cpu: 95)])]).isEmpty
+    }
+    check("advisor: indexers are informational") {
+        run([(0, [app("mds_stores", cpu: 120)]), (180, [app("mds_stores", cpu: 120)])]).first?.kind == .systemIndexing
+    }
+    check("advisor: pressure names the three largest apps and rules out purge") {
+        var m = MemorySample(); m.pressure = .critical
+        let a = run([(0, [app("A", mem: 1), app("B", mem: 4 * gb), app("C", mem: 2 * gb), app("D", mem: 3 * gb)])], memory: m)
+        guard let p = a.first(where: { $0.kind == .memoryPressure }) else { return false }
+        return p.severity == .critical && p.app == "B" && !p.finding.contains("A ") && p.suggestion.contains("RAM cleanup will not")
+    }
+    check("advisor: normal pressure gives no memory advice") { run([(0, [app("B", mem: 9 * gb)])]).isEmpty }
+    check("advisor: swap above 2 GB is reported") {
+        var m = MemorySample(); m.swapUsed = 3 * gb
+        return run([(0, [])], memory: m).map(\.kind) == [.swap]
+    }
+    check("advisor: steady growth over 30 min reads as a leak") {
+        let steps: [(TimeInterval, [AppUsage])] = (0...30).map { i in
+            let mem: UInt64 = gb + UInt64(i) * gb / 20
+            return (TimeInterval(i * 60), [app("Slack", mem: mem)])
+        }
+        return run(steps).map(\.kind) == [.memoryGrowth]
+    }
+    check("advisor: growth that rose and fell is not a leak") {
+        let steps: [(TimeInterval, [AppUsage])] = (0...30).map { i in
+            let mem: UInt64 = i % 2 == 0 ? gb + UInt64(i) * gb / 10 : gb
+            return (TimeInterval(i * 60), [app("Slack", mem: mem)])
+        }
+        return run(steps).isEmpty
+    }
+    check("advisor: big VM gets a memory-limit hint") {
+        run([(0, [app("Docker Desktop", mem: 6 * gb)])]).first?.kind == .virtualMachine
+    }
+    check("advisor: many processes in one app are rolled up") {
+        run([(0, [app("Google Chrome", count: 40)])]).first?.finding.hasPrefix("Google Chrome runs 40 processes") ?? false
+    }
+    check("advisor: warnings sort before info") {
+        let a = run([(0, [app("Google Chrome", count: 40), app("Docker", mem: 6 * gb)])])
+        return a.map(\.severity) == [.warning, .info]
+    }
+}

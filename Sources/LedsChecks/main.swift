@@ -399,6 +399,7 @@ runAppModelChecks()
 runSimulatedFanChecks()
 runHelperDaemonChecks()
 runProcessChecks()
+runAdvisorChecks()
 
 print("\n\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

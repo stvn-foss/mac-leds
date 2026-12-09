@@ -14,6 +14,9 @@ public final class FanController {
 
     @ObservationIgnored private let helper: HelperManager
     @ObservationIgnored private var lastHeartbeat = Date.distantPast
+    /// True from the first fan write until a successful FAN_AUTO_ALL. Unlike
+    /// `mode`, it covers a manual apply that failed part-way.
+    @ObservationIgnored public private(set) var mayBeForced = false
 
     public init(helper: HelperManager) {
         self.helper = helper
@@ -33,9 +36,12 @@ public final class FanController {
         do {
             if newMode == .auto {
                 _ = try await helper.send(.fanAutoAll)
+                mayBeForced = false
             } else {
                 for fan in fans {
                     let rpm = targetRPM(for: newMode, fan: fan, boostPercent: boostPercent)
+                    // Set before sending: a timed-out write may still have reached the SMC.
+                    mayBeForced = true
                     // The helper retries for up to SMC.fanUnlockTimeout while the override engages.
                     _ = try await helper.send(.fanSet(id: fan.id, rpm: rpm), timeout: Int(SMC.fanUnlockTimeout) + 5)
                 }
@@ -45,7 +51,16 @@ public final class FanController {
             lastHeartbeat = Date()
         } catch {
             lastError = error.localizedDescription
+            if newMode != .auto { await rollBack() }
         }
+    }
+
+    /// A manual mode that failed part-way may have forced some fans; hand
+    /// them all back rather than leave a mix nobody tracks.
+    private func rollBack() async {
+        guard (try? await helper.send(.fanAutoAll)) != nil else { return }
+        mayBeForced = false
+        mode = .auto
     }
 
     /// Called every sample; pings the helper so its watchdog does not
@@ -58,8 +73,9 @@ public final class FanController {
 
     /// Synchronous restore used while the app terminates.
     public func restoreAutoBlocking() {
-        guard mode != .auto else { return }
+        guard mayBeForced else { return }
         _ = try? HelperSocket.send(.fanAutoAll, timeout: 3)
+        mayBeForced = false
         mode = .auto
     }
 }

@@ -76,6 +76,35 @@ func runAppModelChecks() {
             _ = runAsync { await m.fans.apply(.max, fans: [], boostPercent: 50) }
             return pump(15) { !m.fanTriggerEngaged } && m.fans.mode == .max
         }
+        check("AppModel backs off after the fan trigger fails to engage") {
+            let refusing = FakeHelperServer { $0 == "PING" ? "OK \(HelperConstants.version)" : $0.hasPrefix("FAN_SET") ? "ERR busy" : "OK" }
+            defer { refusing.stop(); setenv("LEDS_HELPER_SOCKET", server.path, 1) }
+            let m = makeModel()
+            let p = m.preferences
+            p.fanTriggerEnabled = true
+            p.fanTriggerThreshold = 1
+            m.start()
+            let failed = pump(15) { m.automationLog.contains { $0.message.contains("failed") } }
+            pump(3) { false }  // about six samples at 0.5 s
+            let sets = refusing.requests.filter { $0.hasPrefix("FAN_SET") }.count
+            let attempts = m.automationLog.filter { $0.message.hasPrefix("Fans Boost:") }.count
+            // The first refused fan stops the apply, which then rolls back.
+            return failed && attempts == 1 && sets == 1 && refusing.requests.last == "FAN_AUTO_ALL" && !m.fanTriggerEngaged
+        }
+        check("AppModel keeps the trigger engaged when releasing the fans fails") {
+            let refusing = FakeHelperServer { $0 == "PING" ? "OK \(HelperConstants.version)" : $0 == "FAN_AUTO_ALL" ? "ERR busy" : "OK" }
+            defer { refusing.stop(); setenv("LEDS_HELPER_SOCKET", server.path, 1) }
+            let m = makeModel()
+            let p = m.preferences
+            p.fanTriggerEnabled = true
+            p.fanTriggerThreshold = 1
+            m.fanTriggerMinimumHold = 0
+            m.start()
+            let engaged = pump(15) { m.fanTriggerEngaged && m.fans.mode == .boost }
+            p.fanTriggerThreshold = 200
+            let retried = pump(15) { m.automationLog.contains { $0.message.hasPrefix("Fans Auto failed") } }
+            return engaged && retried && m.fanTriggerEngaged && m.fans.mode == .boost
+        }
         check("AppModel runs automatic memory cleanup") {
             let m = makeModel()
             let p = m.preferences

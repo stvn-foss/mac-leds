@@ -91,9 +91,12 @@ public enum AutomationRules {
         public var thresholdCelsius: Double
         /// Minimum time fans stay boosted once engaged.
         public var minimumHold: TimeInterval
+        /// After a failed engage the trigger waits until this time before trying again.
+        public var retryAfter: Date
 
         public init(enabled: Bool, helperReady: Bool, applying: Bool, engaged: Bool, engagedAt: Date,
-                    userManualMode: Bool, temperature: Double?, thresholdCelsius: Double, minimumHold: TimeInterval) {
+                    userManualMode: Bool, temperature: Double?, thresholdCelsius: Double, minimumHold: TimeInterval,
+                    retryAfter: Date = .distantPast) {
             self.enabled = enabled
             self.helperReady = helperReady
             self.applying = applying
@@ -103,6 +106,7 @@ public enum AutomationRules {
             self.temperature = temperature
             self.thresholdCelsius = thresholdCelsius
             self.minimumHold = minimumHold
+            self.retryAfter = retryAfter
         }
     }
 
@@ -114,7 +118,7 @@ public enum AutomationRules {
             guard let t = i.temperature, now.timeIntervalSince(i.engagedAt) >= i.minimumHold else { return .none }
             return t <= i.thresholdCelsius - fanTriggerHysteresis ? .release : .none
         }
-        guard i.enabled, !i.userManualMode, let t = i.temperature else { return .none }
+        guard i.enabled, !i.userManualMode, now >= i.retryAfter, let t = i.temperature else { return .none }
         return t >= i.thresholdCelsius ? .engage : .none
     }
 }
