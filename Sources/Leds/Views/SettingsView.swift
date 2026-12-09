@@ -10,12 +10,19 @@ struct SettingsView: View {
 
     var body: some View {
         @Bindable var model = model
-        TabView(selection: $model.settingsTab) {
-            GeneralTab().tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsTab.general)
-            MenuBarTab().tabItem { Label("Menu Bar", systemImage: "menubar.rectangle") }.tag(SettingsTab.menuBar)
-            FansTab().tabItem { Label("Fans", systemImage: "fan") }.tag(SettingsTab.fans)
-            CleanupTab().tabItem { Label("Cleanup", systemImage: "sparkles") }.tag(SettingsTab.cleanup)
-            SensorsTab().tabItem { Label("Sensors", systemImage: "thermometer.medium") }.tag(SettingsTab.sensors)
+        VStack(spacing: 0) {
+            SettingsTabBar(selection: $model.settingsTab)
+            Divider()
+            Group {
+                switch model.settingsTab {
+                case .general: GeneralTab()
+                case .menuBar: MenuBarTab()
+                case .fans: FansTab()
+                case .cleanup: CleanupTab()
+                case .sensors: SensorsTab()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .controlSize(.small)
         .font(.system(size: 12))
@@ -24,6 +31,66 @@ struct SettingsView: View {
             model.monitor.includeAllSensors = newTab == .sensors
         }
         .onDisappear { model.monitor.includeAllSensors = false }
+    }
+}
+
+extension SettingsTab: CaseIterable {
+    static let allCases: [SettingsTab] = [.general, .menuBar, .fans, .cleanup, .sensors]
+
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .menuBar: "Menu Bar"
+        case .fans: "Fans"
+        case .cleanup: "Cleanup"
+        case .sensors: "Sensors"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .menuBar: "menubar.rectangle"
+        case .fans: "fan"
+        case .cleanup: "sparkles"
+        case .sensors: "thermometer.medium"
+        }
+    }
+}
+
+/// Toolbar-style tabs. TabView sizes each tab to its title, so a custom bar
+/// is the only way to give every tab the same width.
+private struct SettingsTabBar: View {
+    @Binding var selection: SettingsTab
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(SettingsTab.allCases, id: \.self) { tab in
+                let selected = tab == selection
+                Button {
+                    selection = tab
+                } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: tab.symbol).font(.system(size: 15))
+                            .frame(height: 18)
+                        Text(tab.title).font(.system(size: 10.5))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 5)
+                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(selected ? Color.primary.opacity(0.08) : .clear)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
     }
 }
 

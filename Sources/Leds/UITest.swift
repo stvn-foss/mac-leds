@@ -227,7 +227,7 @@ enum UITest {
         let p = model.preferences
         let w = show(SettingsView().environment(model), title: "UITest Settings", at: NSPoint(x: 460, y: 80))
         try? await Task.sleep(for: .seconds(1))
-        let tab = press(w, role: .radioButton, "Menu Bar")
+        let tab = press(w, role: .button, "Menu Bar")
         let onTab = await wait(3) { model.settingsTab == .menuBar }
         report(tab && onTab, "Settings › tab bar", "pressed Menu Bar tab → \(model.settingsTab)")
         try? await Task.sleep(for: .seconds(1))
@@ -239,7 +239,7 @@ enum UITest {
         let restored = await wait(3) { p.showDisk == showDiskBefore }
         report(toggled && changed && restored, "Settings › Menu Bar › Disk usage toggle", "flipped and restored to \(showDiskBefore)")
 
-        press(w, role: .radioButton, "General")
+        press(w, role: .button, "General")
         try? await Task.sleep(for: .seconds(1))
         let wasOn = model.launchAtLogin
         let pressed = press(w, role: .checkBox, "Launch at login")
@@ -250,7 +250,7 @@ enum UITest {
         report(pressed && flipped && back, "Settings › General › Launch at login toggle",
                "turned \(statusWhileOn ? "on" : "off") then back to \(wasOn ? "on" : "off")\(model.launchAtLoginError.map { " error: \($0)" } ?? "")")
 
-        press(w, role: .radioButton, "Cleanup")
+        press(w, role: .button, "Cleanup")
         try? await Task.sleep(for: .seconds(2))
         let autoBefore = p.autoDiskClean
         let autoPressed = press(w, role: .checkBox, "Clean when free space drops below")

@@ -18,7 +18,10 @@ struct PopoverView: View {
         }
         .padding(10)
         .frame(width: 300)
-        .background(HostWindowReader { SettingsPresenter.dropdownWindow = $0 })
+        .background(HostWindowReader { window in
+            // A detached update reports nil; keep the last real host window.
+            if let window { SettingsPresenter.dropdownWindow = window }
+        })
         .onAppear { model.helper.refresh() }
     }
 
