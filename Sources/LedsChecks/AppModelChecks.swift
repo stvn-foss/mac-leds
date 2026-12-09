@@ -116,3 +116,43 @@ func runAppModelChecks() {
         }
     }
 }
+
+func runSimulatedFanChecks() {
+    check("simulated fans clamp, force and release individually") {
+        let f = SimulatedFans(count: 2, minimum: 1000, maximum: 5000)
+        try? f.setFan(0, rpm: 9000)
+        try? f.setFan(1, rpm: 3000)
+        let forced = f.fans().map(\.current) == [5000, 3000] && f.fans().allSatisfy(\.isManual)
+        try? f.setFanAuto(0)
+        let single = !f.fans()[0].isManual && f.fans()[0].current == 1000 && f.fans()[1].isManual
+        try? f.setAllFansAuto()
+        return forced && single && f.fans().allSatisfy { !$0.isManual }
+    }
+    check("simulated fans reject unknown fan ids") {
+        let f = SimulatedFans()
+        let set = (try? f.setFan(5, rpm: 1)) == nil
+        let auto = (try? f.setFanAuto(-1)) == nil
+        return set && auto && f.fans().count == 2
+    }
+    check("fake system reads LEDS_FAKE_SYSTEM") {
+        withEnv(["LEDS_FAKE_SYSTEM": "1"]) { FakeSystem.requested } && withEnv(["LEDS_FAKE_SYSTEM": nil]) { !FakeSystem.requested }
+    }
+    check("fake system installs stand-ins and restores nothing real") {
+        let saved = (SystemHooks.appleScript, SystemHooks.loginItem, SystemHooks.bundledHelper, SystemHooks.helperTransport)
+        defer {
+            (SystemHooks.appleScript, SystemHooks.loginItem, SystemHooks.bundledHelper, SystemHooks.helperTransport) = saved
+        }
+        return withEnv(["LEDS_CLEANUP_ROOT": nil]) {
+            let defaults = FakeSystem.install()
+            let root = ProcessInfo.processInfo.environment["LEDS_CLEANUP_ROOT"]
+            defer { root.map { try? FileManager.default.removeItem(atPath: $0) } }
+            let pong = try? HelperSocket.send(.ping)
+            let rejected = (try? HelperSocket.send(.fanSet(id: 9, rpm: 2000))) == nil
+            let script = runAsync { await SystemHooks.appleScript("return 1") }
+            try? SystemHooks.loginItem.setEnabled(true)
+            return pong == "OK \(HelperConstants.version)" && rejected && script??.status == 0
+                && FakeSystem.scripts.last == "return 1" && SystemHooks.loginItem.isEnabled()
+                && root?.contains("leds-fake-") == true && defaults !== UserDefaults.standard
+        }
+    }
+}

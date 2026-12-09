@@ -329,6 +329,7 @@ runSamplerChecks()
 runHelperClientChecks()
 runDiskCleanerChecks()
 runAppModelChecks()
+runSimulatedFanChecks()
 runHelperDaemonChecks()
 
 print("\n\(passed) passed, \(failures) failed")
