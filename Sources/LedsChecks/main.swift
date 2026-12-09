@@ -354,6 +354,14 @@ check("fan trigger ignores a missing sensor") { trigger(temp: nil) == .none }
 check("fan trigger holds inside the hysteresis band") { trigger(engaged: true, temp: 76) == .none }
 check("fan trigger releases below threshold minus hysteresis") { trigger(engaged: true, temp: 75) == .release }
 check("fan trigger holds for the minimum time") { trigger(engaged: true, since: 30, temp: 40) == .none }
+check("fan trigger waits out the retry delay after a failed engage") {
+    let input = { (retry: TimeInterval) in AutomationRules.FanTriggerInput(
+        enabled: true, helperReady: true, applying: false, engaged: false, engagedAt: .distantPast,
+        userManualMode: false, temperature: 95, thresholdCelsius: 80, minimumHold: 60,
+        retryAfter: Date().addingTimeInterval(retry)
+    ) }
+    return AutomationRules.fanTrigger(input(30)) == .none && AutomationRules.fanTrigger(input(-1)) == .engage
+}
 check("fan trigger releases when switched off") { trigger(enabled: false, engaged: true, temp: 95) == .release }
 
 if let smc = try? SMC() {
@@ -390,6 +398,7 @@ runDiskCleanerChecks()
 runAppModelChecks()
 runSimulatedFanChecks()
 runHelperDaemonChecks()
+runProcessChecks()
 
 print("\n\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
