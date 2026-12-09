@@ -7,16 +7,22 @@ public enum SettingsTab: String, Hashable, Sendable, CaseIterable {
 }
 
 public struct AutomationEvent: Identifiable, Equatable {
-    public let id = UUID()
+    public let id: UUID
     public let date: Date
     public let message: String
+
+    public init(date: Date, message: String) {
+        id = UUID()
+        self.date = date
+        self.message = message
+    }
 }
 
 /// Root object shared by the menu bar, popover and settings window.
 @MainActor
 @Observable
 public final class AppModel {
-    public let preferences = Preferences()
+    public let preferences: Preferences
     public let monitor = SystemMonitor()
     public let helper = HelperManager()
     public let fans: FanController
@@ -43,7 +49,13 @@ public final class AppModel {
     @ObservationIgnored private var lastAutoDisk = Date.distantPast
     @ObservationIgnored private var appliedInterval: Double = 0
 
-    public init() {
+    public convenience init() {
+        self.init(preferences: Preferences())
+    }
+
+    /// - Parameter preferences: LedsChecks passes a scratch store so the user's settings stay untouched.
+    public init(preferences: Preferences) {
+        self.preferences = preferences
         fans = FanController(helper: helper)
         memoryCleaner = MemoryCleaner(helper: helper)
         monitor.onSample = { [weak self] in self?.afterSample() }
@@ -71,7 +83,7 @@ public final class AppModel {
         launchAtLogin = SystemHooks.loginItem.isEnabled()
     }
 
-    private func log(_ message: String) {
+    func log(_ message: String) {
         automationLog.insert(AutomationEvent(date: Date(), message: message), at: 0)
         if automationLog.count > 20 { automationLog.removeLast() }
     }
@@ -128,7 +140,8 @@ public final class AppModel {
         lastAutoMemory = Date()
         Task {
             if await memoryCleaner.clean(interactive: false) {
-                log("Auto RAM cleanup: \(memoryCleaner.lastResult ?? "done")")
+                // A successful clean always records its result.
+                memoryCleaner.lastResult.map { log("Auto RAM cleanup: \($0)") }
             }
         }
     }
