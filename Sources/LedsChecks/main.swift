@@ -320,6 +320,7 @@ if let smc = try? SMC() {
 runCoreCoverageChecks()
 runFormatChecks()
 runAppValueChecks()
+runPreferencesChecks()
 runHelperDaemonChecks()
 
 print("\n\(passed) passed, \(failures) failed")
