@@ -125,6 +125,8 @@ enum UITest {
             await settingsControls(model: model)
             await settingsTabsAndOptions(model: model)
             await settingsButton(popover)
+            // Last: its extra dropdown window replaces the one SettingsPresenter hides.
+            await withoutHelper(model: model)
 
             print("UITEST \(failures == 0 ? "OK" : "FAILED (\(failures))")")
             fflush(stdout)
@@ -251,6 +253,10 @@ enum UITest {
     private static func settingsButton(_ dropdown: NSWindow) async {
         dropdown.orderFrontRegardless()
         try? await Task.sleep(for: .milliseconds(500))
+        // Both this window and the real (hidden) menu bar panel host a
+        // PopoverView, and each records itself on every refresh; in the app
+        // only the panel exists. Pin the window under test.
+        SettingsPresenter.dropdownWindow = dropdown
         let pressed = press(dropdown, role: .button, "Settings")
         let shown = await wait(5) {
             guard let s = SettingsPresenter.settingsWindow else { return false }
@@ -400,5 +406,67 @@ enum UITest {
     private static func quitButton(_ dropdown: NSWindow) {
         dropdown.orderFrontRegardless()
         if !press(dropdown, role: .button, "Quit Leds") { NSApp.terminate(nil) }
+    }
+
+    /// Points the app at a missing helper socket and checks the states a Mac
+    /// without the helper shows. Nothing here can raise an admin prompt.
+    private static func withoutHelper(model: AppModel) async {
+        let p = model.preferences
+        setenv("LEDS_HELPER_SOCKET", "/tmp/leds-uitest-no-helper.sock", 1)
+        defer {
+            unsetenv("LEDS_HELPER_SOCKET")
+            model.helper.refresh()
+        }
+        model.helper.refresh()
+        let missing = await wait(5) { model.helper.state == .notInstalled }
+
+        let dropdown = show(PopoverView().environment(model), title: "UITest Dropdown No Helper", at: NSPoint(x: 120, y: 140))
+        try? await Task.sleep(for: .seconds(1))
+        let notice = find(dropdown, role: "AXStaticText", "Helper: Not installed") != nil
+        report(missing && notice, "dropdown shows a missing helper", "state \(model.helper.state.title)")
+        dropdown.close()
+
+        model.settingsTab = .general
+        let w = show(SettingsView().environment(model), title: "UITest Settings No Helper", at: NSPoint(x: 560, y: 140))
+        try? await Task.sleep(for: .seconds(1))
+        let installShown = find(w, role: "AXButton", "Install Helper") != nil
+        // Only press Install when no helper is bundled: then it reports the
+        // missing file. With a bundled helper it would ask for a password.
+        let bundled = Bundle.main.bundleURL.appending(path: "Contents/MacOS/LedsHelper")
+        if FileManager.default.isExecutableFile(atPath: bundled.path) {
+            print("SKIP Settings › General › Install Helper: bundled helper present, would show an admin prompt")
+            report(installShown, "Settings › General › Install Helper button", "shown")
+        } else {
+            model.helper.lastError = nil
+            press(w, role: .button, "Install Helper")
+            let errored = await wait(5) { model.helper.lastError?.contains("missing") == true }
+            let errorShown = await wait(3) { find(w, role: "AXStaticText", "missing from the app bundle") != nil }
+            report(installShown && errored && errorShown, "Settings › General › Install Helper without a bundled helper",
+                   model.helper.lastError ?? "no error")
+            model.helper.lastError = nil
+        }
+
+        let triggerBefore = p.autoMemoryTrigger
+        p.autoMemoryTrigger = .usage
+        model.log("UI test automation event")
+        press(w, role: .button, "Cleanup")
+        try? await Task.sleep(for: .seconds(1))
+        let slider = find(w, role: "AXStaticText", "Threshold") != nil
+        let helperNote = find(w, role: "AXStaticText", "needs the privileged helper") != nil
+        let logRow = find(w, role: "AXStaticText", "UI test automation event") != nil
+        p.autoMemoryTrigger = triggerBefore
+        report(slider && helperNote && logRow, "Settings › Cleanup › usage threshold, helper note and automation log",
+               "slider \(slider), note \(helperNote), log row \(logRow)")
+        w.close()
+
+        // With every metric hidden the menu bar falls back to the app icon.
+        let shown = (p.showCPU, p.showMemory, p.showDisk, p.showNetwork, p.showTemperature)
+        p.showCPU = false; p.showMemory = false; p.showDisk = false; p.showNetwork = false; p.showTemperature = false
+        let label = show(MenuBarLabel(model: model).padding(4), title: "UITest Menu Bar Empty", at: NSPoint(x: 80, y: 600))
+        try? await Task.sleep(for: .milliseconds(500))
+        let iconOnly = MenuBarSnapshot(model: model).isEmpty
+        (p.showCPU, p.showMemory, p.showDisk, p.showNetwork, p.showTemperature) = shown
+        report(iconOnly, "menu bar label falls back to the app icon", "all metrics hidden, then restored")
+        label.close()
     }
 }

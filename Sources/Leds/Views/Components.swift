@@ -24,7 +24,7 @@ enum Level {
 struct UsageBar: View {
     var fraction: Double
     var color: Color? = nil
-    var height: CGFloat = 6
+    var height: CGFloat
 
     var body: some View {
         GeometryReader { geo in
@@ -44,13 +44,19 @@ struct UsageBar: View {
 /// Segmented bar for memory composition.
 struct StackedBar: View {
     struct Segment: Identifiable {
-        let id = UUID()
+        let id: UUID
         let fraction: Double
         let color: Color
+
+        init(fraction: Double, color: Color) {
+            id = UUID()
+            self.fraction = fraction
+            self.color = color
+        }
     }
 
     var segments: [Segment]
-    var height: CGFloat = 6
+    var height: CGFloat
 
     var body: some View {
         GeometryReader { geo in
@@ -70,7 +76,7 @@ struct StackedBar: View {
 struct Sparkline: View {
     var values: [Double]
     /// Fixed upper bound (e.g. 1 for percentages); nil scales to the data.
-    var maxValue: Double? = nil
+    var maxValue: Double?
     var color: Color = .accentColor
 
     var body: some View {

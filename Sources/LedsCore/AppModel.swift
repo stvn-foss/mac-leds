@@ -83,7 +83,8 @@ public final class AppModel {
         launchAtLogin = SystemHooks.loginItem.isEnabled()
     }
 
-    func log(_ message: String) {
+    /// Records an automation event (newest first, last 20 kept).
+    public func log(_ message: String) {
         automationLog.insert(AutomationEvent(date: Date(), message: message), at: 0)
         if automationLog.count > 20 { automationLog.removeLast() }
     }
