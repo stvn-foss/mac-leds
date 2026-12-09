@@ -74,12 +74,17 @@ private struct MenuBarContent: View {
             // Network goes last: its width varies the most, so it should not
             // push the fixed-width columns around.
             if let up = s.up, let down = s.down {
-                VStack(alignment: .trailing, spacing: -2) {
-                    Text("↑ " + up)
-                    Text("↓ " + down)
+                // Same two-tier type as the other items: upload in caption
+                // size, download (usually the larger figure) in value size.
+                // Leading-aligned so the gap to the previous item stays the
+                // same 5 pt; the fixed width ("↓ 999K" at most) absorbs
+                // changing digits on the right, at the status item's edge.
+                VStack(alignment: .leading, spacing: -2) {
+                    Text("↑ " + up).font(.system(size: 6.5, weight: .semibold).monospacedDigit())
+                    Text("↓ " + down).font(.system(size: 10, weight: .semibold).monospacedDigit())
                 }
-                .font(.system(size: 9, weight: .semibold).monospacedDigit())
-                .frame(width: 36, alignment: .trailing)
+                .frame(width: 36, alignment: .leading)
+                .padding(.leading, 2)
             }
         }
         .foregroundStyle(.black)
