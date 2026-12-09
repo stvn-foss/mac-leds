@@ -79,7 +79,8 @@ public enum FileCleanup {
                     r.bytes += size
                 } catch {
                     // Partially removed directories still free space; count what is gone.
-                    let remaining = FileManager.default.fileExists(atPath: item.path) ? allocatedSize(of: item) : 0
+                    // allocatedSize is 0 for an item that no longer exists.
+                    let remaining = allocatedSize(of: item)
                     r.bytes += max(0, size - remaining)
                     r.failed += 1
                 }

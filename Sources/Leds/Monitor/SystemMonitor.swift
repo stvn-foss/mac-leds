@@ -2,21 +2,6 @@ import Foundation
 import Observation
 import LedsCore
 
-/// Fixed-length history for sparklines.
-struct History: Equatable {
-    private(set) var values: [Double]
-    let capacity: Int
-
-    init(capacity: Int = 60) {
-        self.capacity = capacity
-        values = []
-    }
-
-    mutating func append(_ value: Double) {
-        values.append(value)
-        if values.count > capacity { values.removeFirst(values.count - capacity) }
-    }
-}
 
 /// Samples every subsystem on a background queue and publishes the
 /// results on the main actor at the user-selected interval.

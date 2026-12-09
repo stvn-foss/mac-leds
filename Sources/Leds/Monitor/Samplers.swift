@@ -1,18 +1,10 @@
+import LedsCore
 import Darwin
 import Foundation
 import IOKit
 
 // MARK: - CPU
 
-struct CPUSample: Equatable {
-    var user: Double = 0
-    var system: Double = 0
-    var perCore: [Double] = []
-    var load1: Double = 0
-    var load5: Double = 0
-    var load15: Double = 0
-    var total: Double { min(1, user + system) }
-}
 
 /// Usage is the delta of per-core tick counters between two samples, the
 /// same source Activity Monitor uses.
@@ -41,56 +33,14 @@ final class CPUSampler: @unchecked Sendable {
         if getloadavg(&loads, 3) == 3 {
             result.load1 = loads[0]; result.load5 = loads[1]; result.load15 = loads[2]
         }
-        guard previous.count == current.count else { return result }
-
-        var userSum = 0.0, systemSum = 0.0, totalSum = 0.0
-        for (now, before) in zip(current, previous) {
-            // Counters are 32-bit and wrap; &- keeps the delta correct across a wrap.
-            let user = Double(now[Int(CPU_STATE_USER)] &- before[Int(CPU_STATE_USER)])
-                + Double(now[Int(CPU_STATE_NICE)] &- before[Int(CPU_STATE_NICE)])
-            let system = Double(now[Int(CPU_STATE_SYSTEM)] &- before[Int(CPU_STATE_SYSTEM)])
-            let idle = Double(now[Int(CPU_STATE_IDLE)] &- before[Int(CPU_STATE_IDLE)])
-            let total = user + system + idle
-            result.perCore.append(total > 0 ? (user + system) / total : 0)
-            userSum += user; systemSum += system; totalSum += total
-        }
-        if totalSum > 0 {
-            result.user = userSum / totalSum
-            result.system = systemSum / totalSum
-        }
+        result.applyTicks(current: current, previous: previous)
         return result
     }
 }
 
 // MARK: - Memory
 
-enum MemoryPressure: Int {
-    case normal = 1, warning = 2, critical = 4
 
-    var title: String {
-        switch self {
-        case .normal: return "Normal"
-        case .warning: return "Warning"
-        case .critical: return "Critical"
-        }
-    }
-}
-
-struct MemorySample: Equatable {
-    var total: UInt64 = 0
-    var app: UInt64 = 0
-    var wired: UInt64 = 0
-    var compressed: UInt64 = 0
-    var cached: UInt64 = 0
-    var free: UInt64 = 0
-    var swapUsed: UInt64 = 0
-    var swapTotal: UInt64 = 0
-    var pressure: MemoryPressure = .normal
-
-    /// Matches Activity Monitor's "Memory Used" = App + Wired + Compressed.
-    var used: UInt64 { app + wired + compressed }
-    var usedFraction: Double { total > 0 ? Double(used) / Double(total) : 0 }
-}
 
 final class MemorySampler: @unchecked Sendable {
     private let total: UInt64 = {
@@ -137,14 +87,6 @@ final class MemorySampler: @unchecked Sendable {
 
 // MARK: - Disk
 
-struct DiskSample: Equatable {
-    var total: Int64 = 0
-    var available: Int64 = 0
-    var readRate: Double = 0
-    var writeRate: Double = 0
-    var used: Int64 { max(0, total - available) }
-    var usedFraction: Double { total > 0 ? Double(used) / Double(total) : 0 }
-}
 
 final class DiskSampler: @unchecked Sendable {
     private var previous: (read: UInt64, write: UInt64, time: TimeInterval)?
@@ -201,13 +143,6 @@ final class DiskSampler: @unchecked Sendable {
 
 // MARK: - Network
 
-struct NetworkSample: Equatable {
-    var downRate: Double = 0
-    var upRate: Double = 0
-    var totalDown: UInt64 = 0
-    var totalUp: UInt64 = 0
-    var interfaces: [String] = []
-}
 
 /// Reads 64-bit interface counters via the IFMIB sysctl. getifaddrs and
 /// NET_RT_IFLIST2 both hand unprivileged callers counters truncated to 32

@@ -2,12 +2,6 @@ import Foundation
 import Observation
 import LedsCore
 
-enum TemperatureUnit: String, CaseIterable, Identifiable {
-    case celsius, fahrenheit
-    var id: String { rawValue }
-    var symbol: String { self == .celsius ? "°C" : "°F" }
-}
-
 enum MemoryTrigger: String, CaseIterable, Identifiable {
     case pressure, usage
     var id: String { rawValue }

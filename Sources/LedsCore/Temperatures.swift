@@ -43,9 +43,13 @@ public final class TemperatureReader: @unchecked Sendable {
     private var gpuKeys: [String] = []
     private var allTempKeys: [String] = []
 
-    public init(smc: SMC?) {
+    public convenience init(smc: SMC?) {
+        self.init(smc: smc, hid: HIDTemperatureSensors())
+    }
+
+    init(smc: SMC?, hid: HIDTemperatureSensors?) {
         self.smc = smc
-        self.hid = HIDTemperatureSensors()
+        self.hid = hid
         guard let smc else { return }
         let keys = smc.allKeys().filter { $0.hasPrefix("T") }
         allTempKeys = keys

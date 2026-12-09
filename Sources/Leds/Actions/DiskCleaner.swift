@@ -221,12 +221,8 @@ enum DockerCLI {
         guard let df = run(docker, ["system", "df", "--format", "{{.Type}}\t{{.Reclaimable}}"]),
               let dangling = run(docker, ["images", "--filter", "dangling=true", "--format", "{{.Size}}"])
         else { return CategoryScan(bytes: 0, items: 0, readable: false, installed: true) }
-        let buildCache = df.split(separator: "\n")
-            .first { $0.hasPrefix("Build Cache") }
-            .flatMap { $0.split(separator: "\t").last }
-            .flatMap { DockerSize.parse(String($0)) } ?? 0
-        let images = dangling.split(separator: "\n").compactMap { DockerSize.parse(String($0)) }
-        return CategoryScan(bytes: buildCache + images.reduce(0, +), items: images.count, readable: true, installed: true)
+        let r = DockerSize.reclaimable(df: df, dangling: dangling)
+        return CategoryScan(bytes: r.bytes, items: r.items, readable: true, installed: true)
     }
 
     static func prune() -> (bytes: Int64, failed: Int) {

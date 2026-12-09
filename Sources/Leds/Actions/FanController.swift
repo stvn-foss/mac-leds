@@ -2,18 +2,6 @@ import Foundation
 import Observation
 import LedsCore
 
-enum FanMode: String, CaseIterable, Identifiable {
-    case auto, boost, max, custom
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .auto: return "Auto"
-        case .boost: return "Boost"
-        case .max: return "Max"
-        case .custom: return "Custom"
-        }
-    }
-}
 
 /// Applies fan modes through the helper and keeps the helper's watchdog
 /// fed while a manual mode is active.
@@ -33,12 +21,7 @@ final class FanController {
     }
 
     func targetRPM(for mode: FanMode, fan: FanInfo, boostPercent: Double) -> Double {
-        switch mode {
-        case .auto: return fan.target
-        case .boost: return fan.minimum + (fan.maximum - fan.minimum) * boostPercent / 100
-        case .max: return fan.maximum
-        case .custom: return customRPM
-        }
+        mode.targetRPM(for: fan, boostPercent: boostPercent, customRPM: customRPM)
     }
 
     func apply(_ newMode: FanMode, fans: [FanInfo], boostPercent: Double) async {

@@ -49,7 +49,7 @@ struct SMCKeyData {
                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 }
 
-private enum SMCCommand: UInt8 {
+enum SMCCommand: UInt8 {
     case readKey = 5
     case writeKey = 6
     case keyFromIndex = 8
@@ -108,31 +108,56 @@ public func fourCCString(_ v: UInt32) -> String {
 /// Thin, synchronous wrapper over the AppleSMC IOKit user client.
 /// Reads work unprivileged; writes (fan control) require root.
 public final class SMC: @unchecked Sendable {
-    private var connection: io_connect_t = 0
+    /// One struct-method round trip to the SMC user client. Injected so the
+    /// checks can emulate the kernel side, including writes that need root.
+    typealias Transport = (inout SMCKeyData) throws -> SMCKeyData
+
+    private let connection: io_connect_t
+    private let transport: Transport
     private var infoCache: [UInt32: SMCKeyData.KeyInfo] = [:]
     private let lock = NSLock()
 
-    public init() throws {
-        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
+    public convenience init() throws {
+        try self.init(serviceName: "AppleSMC")
+    }
+
+    convenience init(serviceName: String) throws {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(serviceName))
         guard service != 0 else { throw SMCError.serviceNotFound }
         defer { IOObjectRelease(service) }
-        let kr = IOServiceOpen(service, mach_task_self_, 0, &connection)
-        guard kr == kIOReturnSuccess else { throw SMCError.openFailed(kr) }
+        let connection = try Self.open(service)
+        self.init(connection: connection) { input in try Self.callKernel(connection, &input) }
+    }
+
+    init(connection: io_connect_t = 0, transport: @escaping Transport) {
+        self.connection = connection
+        self.transport = transport
     }
 
     deinit {
         IOServiceClose(connection)
     }
 
-    /// Exposed for the layout check; must equal the kernel's 80 bytes.
-    public static var keyDataStride: Int { MemoryLayout<SMCKeyData>.stride }
+    static func open(_ service: io_service_t) throws -> io_connect_t {
+        var connection: io_connect_t = 0
+        let kr = IOServiceOpen(service, mach_task_self_, 0, &connection)
+        guard kr == kIOReturnSuccess else { throw SMCError.openFailed(kr) }
+        return connection
+    }
 
-    private func call(_ input: inout SMCKeyData) throws -> SMCKeyData {
+    static func callKernel(_ connection: io_connect_t, _ input: inout SMCKeyData) throws -> SMCKeyData {
         var output = SMCKeyData()
         var outSize = MemoryLayout<SMCKeyData>.stride
         let kr = IOConnectCallStructMethod(connection, 2, &input, MemoryLayout<SMCKeyData>.stride, &output, &outSize)
         guard kr == kIOReturnSuccess else { throw SMCError.callFailed(kr) }
         return output
+    }
+
+    /// Exposed for the layout check; must equal the kernel's 80 bytes.
+    public static var keyDataStride: Int { MemoryLayout<SMCKeyData>.stride }
+
+    private func call(_ input: inout SMCKeyData) throws -> SMCKeyData {
+        try transport(&input)
     }
 
     private func keyInfo(_ key: UInt32) throws -> SMCKeyData.KeyInfo {

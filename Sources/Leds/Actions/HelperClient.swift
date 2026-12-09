@@ -2,21 +2,6 @@ import Foundation
 import Observation
 import LedsCore
 
-enum HelperError: LocalizedError {
-    case notRunning
-    case io(String)
-    case rejected(String)
-    case installFailed(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .notRunning: return "The privileged helper is not installed or not running."
-        case .io(let s): return "Helper communication failed: \(s)"
-        case .rejected(let s): return "Helper refused the request: \(s)"
-        case .installFailed(let s): return s
-        }
-    }
-}
 
 /// Blocking Unix-socket client for LedsHelper. Call off the main thread.
 enum HelperSocket {
@@ -60,21 +45,6 @@ enum HelperSocket {
     }
 }
 
-enum HelperState: Equatable {
-    case unknown
-    case notInstalled
-    case outdated(installed: Int)
-    case running
-
-    var title: String {
-        switch self {
-        case .unknown: return "Checking…"
-        case .notInstalled: return "Not installed"
-        case .outdated(let v): return "Outdated (v\(v))"
-        case .running: return "Running"
-        }
-    }
-}
 
 /// Tracks, installs and talks to the root helper.
 @MainActor
@@ -165,9 +135,6 @@ final class HelperManager {
     }
 }
 
-func shellQuote(_ s: String) -> String {
-    "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
-}
 
 /// Runs a shell command as root through the standard macOS admin prompt.
 enum AdminShell {

@@ -1,3 +1,4 @@
+import LedsCore
 import SwiftUI
 
 /// Color ramp shared by bars and temperature chips.

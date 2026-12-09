@@ -1,5 +1,5 @@
 import Foundation
-import LedsCore
+@testable import LedsCore
 
 // Minimal check runner. Each check is one behavior, arranged/acted/asserted
 // inline; the process exits non-zero if any check fails.
@@ -314,6 +314,10 @@ if let smc = try? SMC() {
         return (10...110).contains(t)
     }
 }
+
+runCoreCoverageChecks()
+runFormatChecks()
+runAppValueChecks()
 
 print("\n\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

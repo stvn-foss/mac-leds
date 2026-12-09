@@ -69,6 +69,10 @@ extension SMC {
 
     /// Forces a fan to a fixed RPM, clamped to the firmware min/max. Root only.
     public func setFan(_ id: Int, rpm: Double) throws {
+        try setFan(id, rpm: rpm, timeout: Self.fanUnlockTimeout, retryDelay: 200_000)
+    }
+
+    func setFan(_ id: Int, rpm: Double, timeout: TimeInterval, retryDelay: useconds_t) throws {
         guard id >= 0, id < fanCount() else { throw FanError.noSuchFan(id) }
         let lo = readDouble("F\(id)Mn") ?? 0
         let hi = readDouble("F\(id)Mx") ?? rpm
@@ -80,8 +84,8 @@ extension SMC {
         // hand-over completes, so retry instead of failing on the first attempt.
         let hasOverride = (try? read("Ftst")) != nil
         if hasOverride { try write("Ftst", bytes: [1]) }
-        let deadline = Date().addingTimeInterval(Self.fanUnlockTimeout)
-        var lastError: Error?
+        let deadline = Date().addingTimeInterval(timeout)
+        var lastError: Error = FanError.noSuchFan(id)
         repeat {
             do {
                 try write(mode, bytes: [1])
@@ -89,12 +93,12 @@ extension SMC {
                 return
             } catch {
                 lastError = error
-                usleep(200_000)
+                usleep(retryDelay)
             }
         } while Date() < deadline
         // Do not leave the override raised with no fan actually forced.
         if hasOverride, !fans().contains(where: { $0.isManual }) { try? write("Ftst", bytes: [0]) }
-        throw FanError.writeRejected(String(describing: lastError ?? FanError.noSuchFan(id)))
+        throw FanError.writeRejected(String(describing: lastError))
     }
 
     /// Returns a fan to firmware control; drops the global override when no
