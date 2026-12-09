@@ -1,10 +1,6 @@
 import LedsCore
 import SwiftUI
 
-enum SettingsTab: String, Hashable {
-    case general, menuBar, fans, cleanup, sensors
-}
-
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
 
@@ -31,9 +27,7 @@ struct SettingsView: View {
     }
 }
 
-extension SettingsTab: CaseIterable {
-    static let allCases: [SettingsTab] = [.general, .menuBar, .fans, .cleanup, .sensors]
-
+extension SettingsTab {
     var title: String {
         switch self {
         case .general: "General"

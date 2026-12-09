@@ -1,28 +1,27 @@
 import Foundation
-import LedsCore
 import Observation
 
 /// Scans and deletes the contents of well-known, regenerable locations.
 @MainActor
 @Observable
-final class DiskCleaner {
-    private(set) var scans: [CleanupCategory: CategoryScan] = [:]
-    private(set) var scanning = false
-    private(set) var cleaning = false
-    private(set) var lastResult: String?
-    private(set) var lastRun: Date?
-    var selection: Set<CleanupCategory> = [.userCaches, .logs, .temporary]
+public final class DiskCleaner {
+    public private(set) var scans: [CleanupCategory: CategoryScan] = [:]
+    public private(set) var scanning = false
+    public private(set) var cleaning = false
+    public private(set) var lastResult: String?
+    public private(set) var lastRun: Date?
+    public var selection: Set<CleanupCategory> = [.userCaches, .logs, .temporary]
 
-    var selectedBytes: Int64 {
+    public var selectedBytes: Int64 {
         selection.reduce(0) { $0 + ((scans[$1]?.installed ?? false) ? scans[$1]?.bytes ?? 0 : 0) }
     }
 
     /// Developer tools found on this Mac, in display order.
-    var installedDeveloperTools: [CleanupCategory] {
+    public var installedDeveloperTools: [CleanupCategory] {
         CleanupCategory.developerTools.filter { scans[$0]?.installed ?? false }
     }
 
-    func scan() async {
+    public func scan() async {
         guard !scanning else { return }
         scanning = true
         defer { scanning = false }
@@ -37,7 +36,7 @@ final class DiskCleaner {
 
     /// Deletes the selected categories and returns bytes reclaimed.
     @discardableResult
-    func clean(_ categories: Set<CleanupCategory>) async -> Int64 {
+    public func clean(_ categories: Set<CleanupCategory>) async -> Int64 {
         guard !cleaning, !categories.isEmpty else { return 0 }
         cleaning = true
         defer { cleaning = false }
@@ -84,7 +83,7 @@ final class DiskCleaner {
 
     // MARK: - File system work (off main actor)
 
-    nonisolated static func measure(_ category: CleanupCategory) -> CategoryScan {
+    public nonisolated static func measure(_ category: CleanupCategory) -> CategoryScan {
         if category == .docker { return DockerCLI.measure() }
         let m = FileCleanup.measure(category.directories, minimumAge: category.minimumAge)
         var scan = CategoryScan(bytes: m.bytes, items: m.items, readable: m.readable)
@@ -94,7 +93,7 @@ final class DiskCleaner {
         return scan
     }
 
-    nonisolated static func delete(_ category: CleanupCategory) -> (bytes: Int64, failed: Int) {
+    public nonisolated static func delete(_ category: CleanupCategory) -> (bytes: Int64, failed: Int) {
         if category == .docker { return DockerCLI.prune() }
         // Never remove this app's own cache folder while it is running.
         let own: Set<String> = [Bundle.main.bundleIdentifier ?? "com.leds.app"]
@@ -106,8 +105,8 @@ final class DiskCleaner {
 /// Docker keeps its data inside a VM disk image, so its caches can only be
 /// measured and pruned through the CLI. Only the build cache and dangling
 /// (untagged) images are touched; containers, volumes and tagged images stay.
-enum DockerCLI {
-    static var executable: URL? {
+public enum DockerCLI {
+    public static var executable: URL? {
         // Never touch a real Docker engine while tests redirect cleanup.
         guard CleanupCategory.overrideRoot == nil else { return nil }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -121,7 +120,7 @@ enum DockerCLI {
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) }
     }
 
-    static func measure() -> CategoryScan {
+    public static func measure() -> CategoryScan {
         guard let docker = executable else { return CategoryScan(bytes: 0, items: 0, readable: false, installed: false) }
         guard let df = run(docker, ["system", "df", "--format", "{{.Type}}\t{{.Reclaimable}}"]),
               let dangling = run(docker, ["images", "--filter", "dangling=true", "--format", "{{.Size}}"])
@@ -130,7 +129,7 @@ enum DockerCLI {
         return CategoryScan(bytes: r.bytes, items: r.items, readable: true, installed: true)
     }
 
-    static func prune() -> (bytes: Int64, failed: Int) {
+    public static func prune() -> (bytes: Int64, failed: Int) {
         guard let docker = executable else { return (0, 0) }
         let before = measure().bytes
         var failed = 0
@@ -169,5 +168,5 @@ enum DockerCLI {
 }
 
 private final class OutputBox: @unchecked Sendable {
-    var data = Data()
+    public var data = Data()
 }

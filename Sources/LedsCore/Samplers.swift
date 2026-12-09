@@ -1,4 +1,3 @@
-import LedsCore
 import Darwin
 import Foundation
 import IOKit
@@ -8,10 +7,10 @@ import IOKit
 
 /// Usage is the delta of per-core tick counters between two samples, the
 /// same source Activity Monitor uses.
-final class CPUSampler: @unchecked Sendable {
+public final class CPUSampler: @unchecked Sendable {
     private var previous: [[UInt32]] = []
 
-    func sample() -> CPUSample {
+    public func sample() -> CPUSample {
         var cpuCount: natural_t = 0
         var info: processor_info_array_t?
         var infoCount: mach_msg_type_number_t = 0
@@ -42,7 +41,7 @@ final class CPUSampler: @unchecked Sendable {
 
 
 
-final class MemorySampler: @unchecked Sendable {
+public final class MemorySampler: @unchecked Sendable {
     private let total: UInt64 = {
         var size: UInt64 = 0
         var len = MemoryLayout<UInt64>.size
@@ -50,7 +49,7 @@ final class MemorySampler: @unchecked Sendable {
         return size
     }()
 
-    func sample() -> MemorySample {
+    public func sample() -> MemorySample {
         var stats = vm_statistics64()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
         let kr = withUnsafeMutablePointer(to: &stats) {
@@ -88,12 +87,12 @@ final class MemorySampler: @unchecked Sendable {
 // MARK: - Disk
 
 
-final class DiskSampler: @unchecked Sendable {
+public final class DiskSampler: @unchecked Sendable {
     private var previous: (read: UInt64, write: UInt64, time: TimeInterval)?
     private var lastCapacityCheck: TimeInterval = 0
     private var capacity: (total: Int64, available: Int64) = (0, 0)
 
-    func sample() -> DiskSample {
+    public func sample() -> DiskSample {
         let now = ProcessInfo.processInfo.systemUptime
         // Volume capacity is comparatively expensive and changes slowly.
         if now - lastCapacityCheck > 10 || capacity.total == 0 {
@@ -111,10 +110,10 @@ final class DiskSampler: @unchecked Sendable {
         return s
     }
 
-    func refreshCapacityNow() { lastCapacityCheck = 0 }
+    public func refreshCapacityNow() { lastCapacityCheck = 0 }
 
     /// "Important usage" includes purgeable space, which is what Finder reports as available.
-    static func volumeCapacity() -> (total: Int64, available: Int64) {
+    public static func volumeCapacity() -> (total: Int64, available: Int64) {
         let url = URL(fileURLWithPath: "/")
         let values = try? url.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey])
         return (Int64(values?.volumeTotalCapacity ?? 0), values?.volumeAvailableCapacityForImportantUsage ?? 0)
@@ -148,10 +147,10 @@ final class DiskSampler: @unchecked Sendable {
 /// NET_RT_IFLIST2 both hand unprivileged callers counters truncated to 32
 /// bits (verified against netstat), which wrap every 4 GB. Only `en*`
 /// interfaces are counted so VPN tunnels do not double-count traffic.
-final class NetworkSampler: @unchecked Sendable {
+public final class NetworkSampler: @unchecked Sendable {
     private var previous: (down: UInt64, up: UInt64, time: TimeInterval)?
 
-    func sample() -> NetworkSample {
+    public func sample() -> NetworkSample {
         var s = NetworkSample()
         let counters = Self.counters()
         s.totalDown = counters.down

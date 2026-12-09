@@ -1,31 +1,30 @@
 import Foundation
 import Observation
-import LedsCore
 
 
 /// Samples every subsystem on a background queue and publishes the
 /// results on the main actor at the user-selected interval.
 @MainActor
 @Observable
-final class SystemMonitor {
-    private(set) var cpu = CPUSample()
-    private(set) var memory = MemorySample()
-    private(set) var disk = DiskSample()
-    private(set) var network = NetworkSample()
-    private(set) var temperatures = TemperatureReading()
-    private(set) var fans: [FanInfo] = []
-    private(set) var smcAvailable = false
+public final class SystemMonitor {
+    public private(set) var cpu = CPUSample()
+    public private(set) var memory = MemorySample()
+    public private(set) var disk = DiskSample()
+    public private(set) var network = NetworkSample()
+    public private(set) var temperatures = TemperatureReading()
+    public private(set) var fans: [FanInfo] = []
+    public private(set) var smcAvailable = false
 
-    private(set) var cpuHistory = History()
-    private(set) var memoryHistory = History()
-    private(set) var downHistory = History()
-    private(set) var upHistory = History()
+    public private(set) var cpuHistory = History()
+    public private(set) var memoryHistory = History()
+    public private(set) var downHistory = History()
+    public private(set) var upHistory = History()
 
     /// The Sensors tab needs every sensor; the menu bar only needs groups.
-    var includeAllSensors = false
+    public var includeAllSensors = false
 
     /// Called after each published sample (automation, fan heartbeat).
-    var onSample: (() -> Void)?
+    public var onSample: (() -> Void)?
 
     @ObservationIgnored private let queue = DispatchQueue(label: "leds.monitor", qos: .utility)
     @ObservationIgnored private let cpuSampler = CPUSampler()
@@ -37,7 +36,7 @@ final class SystemMonitor {
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var inFlight = false
 
-    init() {
+    public init() {
         queue.async { [weak self] in
             let smc = try? SMC()
             let reader = TemperatureReader(smc: smc)
@@ -49,7 +48,7 @@ final class SystemMonitor {
         }
     }
 
-    func start(interval: Double) {
+    public func start(interval: Double) {
         timer?.invalidate()
         tick()
         let t = Timer(timeInterval: max(0.5, interval), repeats: true) { [weak self] _ in
@@ -60,7 +59,7 @@ final class SystemMonitor {
         timer = t
     }
 
-    func refreshDiskCapacity() {
+    public func refreshDiskCapacity() {
         diskSampler.refreshCapacityNow()
     }
 

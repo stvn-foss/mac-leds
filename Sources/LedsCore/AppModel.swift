@@ -1,64 +1,67 @@
 import Foundation
-import LedsCore
 import Observation
 import ServiceManagement
 
-struct AutomationEvent: Identifiable, Equatable {
-    let id = UUID()
-    let date: Date
-    let message: String
+public enum SettingsTab: String, Hashable, Sendable, CaseIterable {
+    case general, menuBar, fans, cleanup, sensors
+}
+
+public struct AutomationEvent: Identifiable, Equatable {
+    public let id = UUID()
+    public let date: Date
+    public let message: String
 }
 
 /// Root object shared by the menu bar, popover and settings window.
 @MainActor
 @Observable
-final class AppModel {
-    let preferences = Preferences()
-    let monitor = SystemMonitor()
-    let helper = HelperManager()
-    let fans: FanController
-    let memoryCleaner: MemoryCleaner
-    let diskCleaner = DiskCleaner()
+public final class AppModel {
+    public let preferences = Preferences()
+    public let monitor = SystemMonitor()
+    public let helper = HelperManager()
+    public let fans: FanController
+    public let memoryCleaner: MemoryCleaner
+    public let diskCleaner = DiskCleaner()
 
-    private(set) var automationLog: [AutomationEvent] = []
+    public private(set) var automationLog: [AutomationEvent] = []
 
     // View state lives here: the CLT toolchain lacks the SwiftUI macro
     // plugin that `@State` needs on the macOS 27 SDK.
-    var showCleanupInPopover = false
-    var settingsTab: SettingsTab = .general
-    private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
-    var launchAtLoginError: String?
+    public var showCleanupInPopover = false
+    public var settingsTab: SettingsTab = .general
+    public private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
+    public var launchAtLoginError: String?
 
     /// True while the temperature trigger holds the fans in its mode.
-    private(set) var fanTriggerEngaged = false
+    public private(set) var fanTriggerEngaged = false
     @ObservationIgnored private var fanTriggerEngagedAt = Date.distantPast
     /// Fans stay boosted at least this long once the trigger fires; the
     /// self-test shortens it.
-    @ObservationIgnored var fanTriggerMinimumHold: TimeInterval = 60
+    @ObservationIgnored public var fanTriggerMinimumHold: TimeInterval = 60
 
     @ObservationIgnored private var lastAutoMemory = Date.distantPast
     @ObservationIgnored private var lastAutoDisk = Date.distantPast
     @ObservationIgnored private var appliedInterval: Double = 0
 
-    init() {
+    public init() {
         fans = FanController(helper: helper)
         memoryCleaner = MemoryCleaner(helper: helper)
         monitor.onSample = { [weak self] in self?.afterSample() }
     }
 
-    func start() {
+    public func start() {
         helper.refresh()
         applyInterval()
     }
 
-    func applyInterval() {
+    public func applyInterval() {
         monitor.includeAllSensors = preferences.monitorAllSensors
         guard appliedInterval != preferences.refreshInterval else { return }
         appliedInterval = preferences.refreshInterval
         monitor.start(interval: preferences.refreshInterval)
     }
 
-    func setLaunchAtLogin(_ enabled: Bool) {
+    public func setLaunchAtLogin(_ enabled: Bool) {
         do {
             if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
             launchAtLoginError = nil

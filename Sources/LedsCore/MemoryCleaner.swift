@@ -1,26 +1,25 @@
 import Foundation
 import Observation
-import LedsCore
 
 /// Frees inactive file cache with `purge`. App memory is never touched:
 /// purge only drops pages the kernel can rebuild from disk.
 @MainActor
 @Observable
-final class MemoryCleaner {
-    private(set) var running = false
-    private(set) var lastResult: String?
-    private(set) var lastRun: Date?
+public final class MemoryCleaner {
+    public private(set) var running = false
+    public private(set) var lastResult: String?
+    public private(set) var lastRun: Date?
 
     @ObservationIgnored private let helper: HelperManager
 
-    init(helper: HelperManager) {
+    public init(helper: HelperManager) {
         self.helper = helper
     }
 
     /// - Parameter interactive: allows an admin prompt when the helper is
     ///   absent. Automatic runs never prompt.
     @discardableResult
-    func clean(interactive: Bool) async -> Bool {
+    public func clean(interactive: Bool) async -> Bool {
         guard !running else { return false }
         running = true
         defer { running = false }

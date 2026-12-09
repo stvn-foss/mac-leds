@@ -1,30 +1,29 @@
 import Foundation
 import Observation
-import LedsCore
 
 
 /// Applies fan modes through the helper and keeps the helper's watchdog
 /// fed while a manual mode is active.
 @MainActor
 @Observable
-final class FanController {
-    private(set) var mode: FanMode = .auto
-    private(set) var applying = false
-    var customRPM: Double = 4000
-    var lastError: String?
+public final class FanController {
+    public private(set) var mode: FanMode = .auto
+    public private(set) var applying = false
+    public var customRPM: Double = 4000
+    public var lastError: String?
 
     @ObservationIgnored private let helper: HelperManager
     @ObservationIgnored private var lastHeartbeat = Date.distantPast
 
-    init(helper: HelperManager) {
+    public init(helper: HelperManager) {
         self.helper = helper
     }
 
-    func targetRPM(for mode: FanMode, fan: FanInfo, boostPercent: Double) -> Double {
+    public func targetRPM(for mode: FanMode, fan: FanInfo, boostPercent: Double) -> Double {
         mode.targetRPM(for: fan, boostPercent: boostPercent, customRPM: customRPM)
     }
 
-    func apply(_ newMode: FanMode, fans: [FanInfo], boostPercent: Double) async {
+    public func apply(_ newMode: FanMode, fans: [FanInfo], boostPercent: Double) async {
         guard helper.isReady else {
             lastError = HelperError.notRunning.localizedDescription
             return
@@ -51,14 +50,14 @@ final class FanController {
 
     /// Called every sample; pings the helper so its watchdog does not
     /// revert a manual mode while the app is alive.
-    func heartbeat() {
+    public func heartbeat() {
         guard mode != .auto, helper.isReady, Date().timeIntervalSince(lastHeartbeat) > 10 else { return }
         lastHeartbeat = Date()
         Task { _ = try? await helper.send(.ping, timeout: 2) }
     }
 
     /// Synchronous restore used while the app terminates.
-    func restoreAutoBlocking() {
+    public func restoreAutoBlocking() {
         guard mode != .auto else { return }
         _ = try? HelperSocket.send(.fanAutoAll, timeout: 3)
         mode = .auto

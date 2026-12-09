@@ -1,11 +1,10 @@
 import Foundation
 import Observation
-import LedsCore
 
 
 /// Blocking Unix-socket client for LedsHelper. Call off the main thread.
-enum HelperSocket {
-    static func send(_ command: HelperCommand, timeout: Int = 5) throws -> String {
+public enum HelperSocket {
+    public static func send(_ command: HelperCommand, timeout: Int = 5) throws -> String {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw HelperError.io("socket() errno \(errno)") }
         defer { close(fd) }
@@ -49,14 +48,14 @@ enum HelperSocket {
 /// Tracks, installs and talks to the root helper.
 @MainActor
 @Observable
-final class HelperManager {
-    private(set) var state: HelperState = .unknown
-    private(set) var busy = false
-    var lastError: String?
+public final class HelperManager {
+    public private(set) var state: HelperState = .unknown
+    public private(set) var busy = false
+    public var lastError: String?
 
-    var isReady: Bool { state == .running }
+    public var isReady: Bool { state == .running }
 
-    func refresh() {
+    public func refresh() {
         Task {
             let result = await Task.detached { () -> HelperState in
                 do {
@@ -71,7 +70,7 @@ final class HelperManager {
         }
     }
 
-    func send(_ command: HelperCommand, timeout: Int = 5) async throws -> String {
+    public func send(_ command: HelperCommand, timeout: Int = 5) async throws -> String {
         try await Task.detached { try HelperSocket.send(command, timeout: timeout) }.value
     }
 
@@ -80,7 +79,7 @@ final class HelperManager {
         Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/LedsHelper")
     }
 
-    func install() async {
+    public func install() async {
         guard FileManager.default.isExecutableFile(atPath: bundledHelper.path) else {
             lastError = "LedsHelper is missing from the app bundle. Build with scripts/bundle.sh."
             return
@@ -117,7 +116,7 @@ final class HelperManager {
         }
     }
 
-    func uninstall() async {
+    public func uninstall() async {
         busy = true
         defer { busy = false }
         _ = try? await send(.fanAutoAll)
@@ -137,8 +136,8 @@ final class HelperManager {
 
 
 /// Runs a shell command as root through the standard macOS admin prompt.
-enum AdminShell {
-    static func run(_ command: String, prompt: String) async throws {
+public enum AdminShell {
+    public static func run(_ command: String, prompt: String) async throws {
         let escaped = command
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
