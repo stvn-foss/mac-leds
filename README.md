@@ -63,7 +63,9 @@ Symbolic links are deleted, never followed. Automatic disk cleanup runs at most 
 swift run LedsChecks
 ```
 
-42 checks: helper protocol parsing, the helper's fan state and safety timer (against a stand-in fan controller), auto-cleanup trigger rules, SMC decoding and struct layout, file cleanup on a scratch fixture (sizes match `du`, symlink targets survive), and live SMC/sensor reads.
+254 checks: everything in LedsCore (helper protocol and engine, SMC and HID decoding through injected fakes, fans, samplers, preferences, cleanup, the helper client, fan and memory controllers, and AppModel automation against an in-process fake helper), plus the LedsHelper daemon run as a child process on a scratch socket. None of them touch the installed helper, your settings, login items or the Trash.
+
+`scripts/coverage.sh [paths…]` runs the checks with coverage and prints an llvm-cov report (default: `Sources/LedsCore`).
 
 End-to-end self-test of the app's own action paths (needs the helper installed; quit the running Leds first). It runs fan Boost/Max/Auto against the real fans, Free up RAM, automatic RAM cleanup, automatic disk cleanup against a scratch folder, and launch-at-login register/restore, then puts your settings back:
 
