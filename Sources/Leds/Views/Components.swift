@@ -107,23 +107,24 @@ struct SectionCard<Content: View, Accessory: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
                 Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .frame(width: 14)
+                    .frame(width: 12)
                 Text(title)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .textCase(.uppercase)
-                Spacer()
+                Spacer(minLength: 4)
                 accessory
             }
             content
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.04)))
     }
 }
 
@@ -134,14 +135,15 @@ struct Stat: View {
     var color: Color? = nil
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             if let color {
-                Circle().fill(color).frame(width: 6, height: 6)
+                Circle().fill(color).frame(width: 5, height: 5)
             }
             Text(label).foregroundStyle(.secondary)
             Text(value).monospacedDigit()
         }
-        .font(.system(size: 11))
+        .font(.system(size: 10))
+        .lineLimit(1)
     }
 }
 
@@ -151,9 +153,9 @@ struct Chip: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 10, weight: .semibold))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
+            .font(.system(size: 9, weight: .semibold))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
             .foregroundStyle(color)
             .background(Capsule().fill(color.opacity(0.15)))
     }

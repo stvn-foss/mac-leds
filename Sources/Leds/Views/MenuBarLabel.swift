@@ -1,5 +1,39 @@
 import AppKit
+import LedsCore
 import SwiftUI
+
+/// The values shown in the menu bar, already formatted.
+struct MenuBarSnapshot: Equatable {
+    var cpu: String?
+    var memory: String?
+    var disk: String?
+    var up: String?
+    var down: String?
+    var temperatureCaption: String?
+    var temperature: String?
+
+    var isEmpty: Bool { cpu == nil && memory == nil && disk == nil && up == nil && temperature == nil }
+
+    /// Reading every value here, inside the label's `body`, is what registers
+    /// the observation dependencies. `ImageRenderer` evaluates its content
+    /// outside that tracking, so values read only there never trigger a redraw.
+    @MainActor
+    init(model: AppModel) {
+        let p = model.preferences
+        let m = model.monitor
+        if p.showCPU { cpu = Format.percent(m.cpu.total) }
+        if p.showMemory { memory = Format.percent(m.memory.usedFraction) }
+        if p.showDisk { disk = Format.percent(m.disk.usedFraction) }
+        if p.showNetwork {
+            up = Format.menuRate(m.network.upRate)
+            down = Format.menuRate(m.network.downRate)
+        }
+        if p.showTemperature {
+            temperatureCaption = p.menuBarTemperature == .cpu ? "TEMP" : String(p.menuBarTemperature.title.uppercased().prefix(4))
+            temperature = Format.temperature(m.temperatures.groups[p.menuBarTemperature], unit: p.temperatureUnit, withUnit: false)
+        }
+    }
+}
 
 /// Menu bar status item content. MenuBarExtra labels only render plain
 /// Text/Image, so the multi-column layout is drawn into a template image
@@ -8,17 +42,17 @@ struct MenuBarLabel: View {
     let model: AppModel
 
     var body: some View {
-        let prefs = model.preferences
-        if prefs.anyMenuBarMetric {
-            Image(nsImage: render())
-        } else {
+        let snapshot = MenuBarSnapshot(model: model)
+        if snapshot.isEmpty {
             Image(systemName: "gauge.with.dots.needle.50percent")
+        } else {
+            Image(nsImage: Self.render(snapshot))
         }
     }
 
     @MainActor
-    private func render() -> NSImage {
-        let renderer = ImageRenderer(content: MenuBarContent(model: model))
+    static func render(_ snapshot: MenuBarSnapshot) -> NSImage {
+        let renderer = ImageRenderer(content: MenuBarContent(s: snapshot))
         renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
         let image = renderer.nsImage ?? NSImage()
         image.isTemplate = true
@@ -27,29 +61,23 @@ struct MenuBarLabel: View {
 }
 
 private struct MenuBarContent: View {
-    let model: AppModel
+    let s: MenuBarSnapshot
 
     var body: some View {
-        let p = model.preferences
-        let m = model.monitor
-        HStack(spacing: 7) {
-            if p.showCPU { Column(caption: "CPU", value: Format.percent(m.cpu.total), width: 26) }
-            if p.showMemory { Column(caption: "RAM", value: Format.percent(m.memory.usedFraction), width: 26) }
-            if p.showDisk { Column(caption: "SSD", value: Format.percent(m.disk.usedFraction), width: 26) }
-            if p.showNetwork {
-                VStack(alignment: .trailing, spacing: -1) {
-                    Text("↑ " + Format.menuRate(m.network.upRate))
-                    Text("↓ " + Format.menuRate(m.network.downRate))
+        HStack(spacing: 5) {
+            if let cpu = s.cpu { Column(caption: "CPU", value: cpu) }
+            if let memory = s.memory { Column(caption: "RAM", value: memory) }
+            if let disk = s.disk { Column(caption: "SSD", value: disk) }
+            if let up = s.up, let down = s.down {
+                VStack(alignment: .trailing, spacing: -2) {
+                    Text("↑" + up)
+                    Text("↓" + down)
                 }
-                .font(.system(size: 8.5, weight: .medium).monospacedDigit())
-                .frame(width: 42, alignment: .trailing)
+                .font(.system(size: 8, weight: .medium).monospacedDigit())
+                .frame(width: 32, alignment: .trailing)
             }
-            if p.showTemperature {
-                Column(
-                    caption: p.menuBarTemperature == .cpu ? "TEMP" : p.menuBarTemperature.title.uppercased().prefix(4).description,
-                    value: Format.temperature(m.temperatures.groups[p.menuBarTemperature], unit: p.temperatureUnit, withUnit: false),
-                    width: 26
-                )
+            if let caption = s.temperatureCaption, let value = s.temperature {
+                Column(caption: caption, value: value)
             }
         }
         .foregroundStyle(.black)
@@ -61,13 +89,13 @@ private struct MenuBarContent: View {
 private struct Column: View {
     let caption: String
     let value: String
-    let width: CGFloat
 
     var body: some View {
-        VStack(spacing: -1) {
-            Text(caption).font(.system(size: 7, weight: .semibold))
-            Text(value).font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+        VStack(spacing: -2) {
+            Text(caption).font(.system(size: 6.5, weight: .semibold))
+            Text(value).font(.system(size: 10, weight: .semibold).monospacedDigit())
         }
-        .frame(minWidth: width)
+        // Fixed width keeps neighbours still as digits change (9% → 10%).
+        .frame(width: 24)
     }
 }

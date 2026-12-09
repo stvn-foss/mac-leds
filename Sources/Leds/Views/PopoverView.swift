@@ -4,9 +4,10 @@ import SwiftUI
 struct PopoverView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             header
             CPUSection()
             MemorySection()
@@ -15,19 +16,19 @@ struct PopoverView: View {
             SensorsSection()
             QuickActions()
         }
-        .padding(12)
-        .frame(width: 340)
+        .padding(10)
+        .frame(width: 300)
+        .background(HostWindowReader { SettingsPresenter.dropdownWindow = $0 })
         .onAppear { model.helper.refresh() }
     }
 
     private var header: some View {
-        HStack {
-            Text("Leds").font(.system(size: 13, weight: .bold))
-            Text(Host.current().localizedName ?? "").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+        HStack(spacing: 10) {
+            Text("Leds").font(.system(size: 12, weight: .bold))
+            Text(Host.current().localizedName ?? "").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
             Spacer()
             Button {
-                openWindow(id: "settings")
-                NSApp.activate(ignoringOtherApps: true)
+                SettingsPresenter.show(dismiss: dismiss, openWindow: openWindow)
             } label: {
                 Image(systemName: "gearshape")
             }
@@ -42,7 +43,8 @@ struct PopoverView: View {
             .accessibilityLabel("Quit Leds")
         }
         .buttonStyle(.borderless)
-        .font(.system(size: 13))
+        .font(.system(size: 12))
+        .padding(.horizontal, 2)
     }
 }
 
@@ -52,20 +54,19 @@ private struct CPUSection: View {
     var body: some View {
         let cpu = model.monitor.cpu
         SectionCard(title: "CPU", symbol: "cpu") {
-            Text(Format.percent(cpu.total)).font(.system(size: 13, weight: .semibold).monospacedDigit())
+            Text(Format.percent(cpu.total)).font(.system(size: 12, weight: .semibold).monospacedDigit())
         } content: {
-            UsageBar(fraction: cpu.total)
-            HStack(alignment: .center, spacing: 10) {
+            HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 10) {
+                    UsageBar(fraction: cpu.total, height: 5)
+                    HStack(spacing: 8) {
                         Stat(label: "User", value: Format.percent(cpu.user))
-                        Stat(label: "System", value: Format.percent(cpu.system))
+                        Stat(label: "Sys", value: Format.percent(cpu.system))
+                        Stat(label: "Load", value: String(format: "%.1f", cpu.load1))
                     }
-                    Stat(label: "Load", value: String(format: "%.2f  %.2f  %.2f", cpu.load1, cpu.load5, cpu.load15))
                 }
-                Spacer(minLength: 0)
                 Sparkline(values: model.monitor.cpuHistory.values, maxValue: 1)
-                    .frame(width: 120, height: 32)
+                    .frame(width: 72, height: 22)
             }
             if !cpu.perCore.isEmpty {
                 HStack(alignment: .bottom, spacing: 2) {
@@ -73,15 +74,15 @@ private struct CPUSection: View {
                         GeometryReader { geo in
                             VStack {
                                 Spacer(minLength: 0)
-                                RoundedRectangle(cornerRadius: 1.5)
+                                RoundedRectangle(cornerRadius: 1)
                                     .fill(Level.color(forFraction: v))
-                                    .frame(height: max(2, geo.size.height * v))
+                                    .frame(height: max(1.5, geo.size.height * v))
                             }
                         }
-                        .background(RoundedRectangle(cornerRadius: 1.5).fill(Color.primary.opacity(0.06)))
+                        .background(RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.06)))
                     }
                 }
-                .frame(height: 16)
+                .frame(height: 10)
                 .help("Per-core usage")
             }
         }
@@ -97,24 +98,22 @@ private struct MemorySection: View {
         SectionCard(title: "Memory", symbol: "memorychip") {
             Chip(text: m.pressure.title, color: m.pressure == .normal ? .green : (m.pressure == .warning ? .orange : .red))
             Text("\(Format.memory(m.used)) / \(Format.memory(m.total))")
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
         } content: {
             StackedBar(segments: [
                 .init(fraction: Double(m.app) / total, color: .blue),
                 .init(fraction: Double(m.wired) / total, color: .orange),
                 .init(fraction: Double(m.compressed) / total, color: .purple),
                 .init(fraction: Double(m.cached) / total, color: .gray.opacity(0.5)),
-            ])
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 3) {
+            ], height: 5)
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 2) {
                 GridRow {
                     Stat(label: "App", value: Format.memory(m.app), color: .blue)
                     Stat(label: "Wired", value: Format.memory(m.wired), color: .orange)
+                    Stat(label: "Comp.", value: Format.memory(m.compressed), color: .purple)
                 }
                 GridRow {
-                    Stat(label: "Compressed", value: Format.memory(m.compressed), color: .purple)
-                    Stat(label: "Cached", value: Format.memory(m.cached), color: .gray.opacity(0.5))
-                }
-                GridRow {
+                    Stat(label: "Cache", value: Format.memory(m.cached), color: .gray.opacity(0.5))
                     Stat(label: "Free", value: Format.memory(m.free))
                     Stat(label: "Swap", value: Format.memory(m.swapUsed))
                 }
@@ -130,12 +129,12 @@ private struct DiskSection: View {
         let d = model.monitor.disk
         SectionCard(title: "Disk", symbol: "internaldrive") {
             Text("\(Format.file(d.available)) free")
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
         } content: {
-            UsageBar(fraction: d.usedFraction)
-            HStack(spacing: 12) {
-                Stat(label: "Used", value: "\(Format.file(d.used)) of \(Format.file(d.total))")
-                Spacer()
+            UsageBar(fraction: d.usedFraction, height: 5)
+            HStack(spacing: 8) {
+                Stat(label: "Used", value: "\(Format.file(d.used)) / \(Format.file(d.total))")
+                Spacer(minLength: 0)
                 Stat(label: "R", value: Format.rate(d.readRate))
                 Stat(label: "W", value: Format.rate(d.writeRate))
             }
@@ -150,28 +149,35 @@ private struct NetworkSection: View {
         let n = model.monitor.network
         let peak = max(model.monitor.downHistory.values.max() ?? 0, model.monitor.upHistory.values.max() ?? 0, 1)
         SectionCard(title: "Network", symbol: "network") {
-            Text(n.interfaces.joined(separator: ", ")).font(.system(size: 10)).foregroundStyle(.secondary)
+            Text("Σ ↓\(Format.file(n.totalDown)) ↑\(Format.file(n.totalUp))")
+                .font(.system(size: 10).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .help("Traffic since boot on \(n.interfaces.joined(separator: ", "))")
         } content: {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label(Format.rate(n.downRate), systemImage: "arrow.down")
-                        .foregroundStyle(.blue)
-                    Label(Format.rate(n.upRate), systemImage: "arrow.up")
-                        .foregroundStyle(.pink)
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label(Format.rate(n.downRate), systemImage: "arrow.down").foregroundStyle(.blue)
+                    Label(Format.rate(n.upRate), systemImage: "arrow.up").foregroundStyle(.pink)
                 }
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                .frame(width: 104, alignment: .leading)
+                .labelStyle(CompactLabelStyle())
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .frame(width: 92, alignment: .leading)
                 ZStack {
                     Sparkline(values: model.monitor.downHistory.values, maxValue: peak, color: .blue)
                     Sparkline(values: model.monitor.upHistory.values, maxValue: peak, color: .pink)
                 }
-                .frame(height: 36)
+                .frame(height: 24)
             }
-            HStack {
-                Stat(label: "Total ↓", value: Format.file(n.totalDown))
-                Spacer()
-                Stat(label: "Total ↑", value: Format.file(n.totalUp))
-            }
+        }
+    }
+}
+
+/// Icon and title with a tight 3 pt gap.
+private struct CompactLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon.font(.system(size: 9, weight: .bold))
+            configuration.title
         }
     }
 }
@@ -190,30 +196,30 @@ private struct SensorsSection: View {
         } content: {
             if groups.isEmpty {
                 Text(model.monitor.smcAvailable ? "Reading sensors…" : "Sensors unavailable on this Mac")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .font(.system(size: 10)).foregroundStyle(.secondary)
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                HStack(spacing: 4) {
                     ForEach(groups) { g in
-                        VStack(spacing: 1) {
-                            Text(g.title).font(.system(size: 10)).foregroundStyle(.secondary)
-                            Text(Format.temperature(t.groups[g], unit: unit))
-                                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        VStack(spacing: 0) {
+                            Text(g == .soc ? "SoC" : g.title).font(.system(size: 9)).foregroundStyle(.secondary)
+                            Text(Format.temperature(t.groups[g], unit: unit, withUnit: false))
+                                .font(.system(size: 12, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(Level.color(forCelsius: t.groups[g]))
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.04)))
+                        .padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.05)))
                     }
                 }
             }
             ForEach(model.monitor.fans) { fan in
-                HStack(spacing: 8) {
-                    Image(systemName: "fan").font(.system(size: 11)).foregroundStyle(.secondary)
-                    Text("Fan \(fan.id + 1)").font(.system(size: 11)).frame(width: 40, alignment: .leading)
-                    UsageBar(fraction: fan.fraction, color: .teal, height: 5)
+                HStack(spacing: 6) {
+                    Image(systemName: "fan").font(.system(size: 9)).foregroundStyle(.secondary)
+                    Text("Fan \(fan.id + 1)").font(.system(size: 10)).frame(width: 34, alignment: .leading)
+                    UsageBar(fraction: fan.fraction, color: .teal, height: 4)
                     Text(Format.fanSpeed(fan.current))
-                        .font(.system(size: 11).monospacedDigit())
-                        .frame(width: 70, alignment: .trailing)
+                        .font(.system(size: 10).monospacedDigit())
+                        .frame(width: 62, alignment: .trailing)
                 }
             }
         }
@@ -233,7 +239,7 @@ private struct QuickActions: View {
             if !model.monitor.fans.isEmpty {
                 fanControl(helperReady: helperReady)
             }
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Button {
                     Task { await model.memoryCleaner.clean(interactive: true) }
                 } label: {
@@ -248,7 +254,7 @@ private struct QuickActions: View {
                     actionLabel("Clean disk", symbol: model.showCleanupInPopover ? "chevron.up" : "internaldrive")
                 }
             }
-            .controlSize(.regular)
+            .controlSize(.small)
             if model.showCleanupInPopover {
                 DiskCleanupPanel(compact: true)
             }
@@ -264,11 +270,10 @@ private struct QuickActions: View {
 
     @ViewBuilder
     private func fanControl(helperReady: Bool) -> some View {
-        @Bindable var fans = model.fans
         let externallyControlled = model.fans.mode == .auto && model.monitor.fans.contains { $0.isManual }
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("Fans").font(.system(size: 11)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text("Fans").font(.system(size: 10)).foregroundStyle(.secondary)
                 Picker("Fans", selection: Binding(
                     get: { model.fans.mode == .custom ? .auto : model.fans.mode },
                     set: { mode in
@@ -279,6 +284,7 @@ private struct QuickActions: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .controlSize(.small)
                 .disabled(!helperReady || model.fans.applying)
             }
             if model.fans.applying {
@@ -293,7 +299,7 @@ private struct QuickActions: View {
 
     private func actionLabel(_ title: String, symbol: String) -> some View {
         Label(title, systemImage: symbol)
-            .font(.system(size: 12))
+            .font(.system(size: 11))
             .frame(maxWidth: .infinity)
     }
 }
@@ -305,7 +311,7 @@ struct DiskCleanupPanel: View {
 
     var body: some View {
         @Bindable var cleaner = model.diskCleaner
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: compact ? 3 : 6) {
             ForEach(CleanupCategory.allCases) { category in
                 let scan = cleaner.scans[category]
                 Toggle(isOn: Binding(
@@ -327,9 +333,10 @@ struct DiskCleanupPanel: View {
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
-                    .font(.system(size: 11))
+                    .font(.system(size: compact ? 10.5 : 11))
                 }
                 .toggleStyle(.checkbox)
+                .controlSize(compact ? .small : .regular)
                 .accessibilityLabel(category.title)
             }
             HStack {
@@ -344,6 +351,7 @@ struct DiskCleanupPanel: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(compact ? .small : .regular)
                 .disabled(cleaner.cleaning || cleaner.scanning || cleaner.selection.isEmpty)
             }
         }

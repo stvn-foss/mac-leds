@@ -17,7 +17,9 @@ struct SettingsView: View {
             CleanupTab().tabItem { Label("Cleanup", systemImage: "sparkles") }.tag(SettingsTab.cleanup)
             SensorsTab().tabItem { Label("Sensors", systemImage: "thermometer.medium") }.tag(SettingsTab.sensors)
         }
-        .frame(width: 540, height: 500)
+        .controlSize(.small)
+        .font(.system(size: 12))
+        .frame(width: 460, height: 420)
         .onChange(of: model.settingsTab, initial: true) { _, newTab in
             model.monitor.includeAllSensors = newTab == .sensors
         }
@@ -33,7 +35,7 @@ private struct GeneralTab: View {
     var body: some View {
         @Bindable var prefs = model.preferences
         Form {
-            Section("Startup") {
+            Section("General") {
                 Toggle("Launch at login", isOn: Binding(
                     get: { model.launchAtLogin },
                     set: { model.setLaunchAtLogin($0) }
@@ -42,8 +44,6 @@ private struct GeneralTab: View {
                 if let error = model.launchAtLoginError {
                     Text(error).font(.caption).foregroundStyle(.red)
                 }
-            }
-            Section("Monitoring") {
                 Picker("Refresh every", selection: $prefs.refreshInterval) {
                     Text("1 second").tag(1.0)
                     Text("2 seconds").tag(2.0)
@@ -159,7 +159,7 @@ private struct FansTab: View {
                     ForEach(list) { fan in
                         LabeledContent("Fan \(fan.id + 1)") {
                             HStack(spacing: 10) {
-                                UsageBar(fraction: fan.fraction, color: .teal).frame(width: 140)
+                                UsageBar(fraction: fan.fraction, color: .teal, height: 5).frame(width: 110)
                                 Text(Format.fanSpeed(fan.current)).monospacedDigit().frame(width: 76, alignment: .trailing)
                                 Text(fan.isManual ? "Manual" : "Auto")
                                     .font(.caption)

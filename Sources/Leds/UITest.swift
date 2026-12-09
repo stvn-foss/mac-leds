@@ -107,10 +107,12 @@ enum UITest {
                 return
             }
 
+            await menuBarLabelUpdates(model: model)
             await dropdownFans(popover, model: model)
             await dropdownRAM(popover, model: model)
             await dropdownDisk(popover, model: model)
             await settingsControls(model: model)
+            await settingsButton(popover)
 
             print("UITEST \(failures == 0 ? "OK" : "FAILED (\(failures))")")
             fflush(stdout)
@@ -178,6 +180,47 @@ enum UITest {
                "\(model.diskCleaner.lastResult ?? "-"); caches left \(cachesLeft), logs left \(logsLeft)")
         press(w, role: .checkBox, "Logs") // restore default selection
         press(w, role: .button, "Clean disk") // collapse
+    }
+
+    /// The real status item's image must change as samples arrive.
+    private static func menuBarLabelUpdates(model: AppModel) async {
+        func statusButton(in view: NSView?) -> NSStatusBarButton? {
+            guard let view else { return nil }
+            if let b = view as? NSStatusBarButton { return b }
+            return view.subviews.lazy.compactMap { statusButton(in: $0) }.first
+        }
+        func currentImage() -> Data? {
+            NSApp.windows.filter { $0.className == "NSStatusBarWindow" }
+                .lazy.compactMap { statusButton(in: $0.contentView)?.image?.tiffRepresentation }.first
+        }
+        let first = currentImage()
+        let firstValues = MenuBarSnapshot(model: model)
+        var changes = 0
+        var last = first
+        let deadline = Date().addingTimeInterval(12)
+        while Date() < deadline {
+            try? await Task.sleep(for: .seconds(1))
+            let now = currentImage()
+            if now != nil, now != last { changes += 1; last = now }
+        }
+        let latest = MenuBarSnapshot(model: model)
+        report(first != nil && changes >= 2, "menu bar label updates",
+               "image changed \(changes)× in 12 s; CPU \(firstValues.cpu ?? "-") → \(latest.cpu ?? "-"), ↓ \(firstValues.down ?? "-") → \(latest.down ?? "-")")
+    }
+
+    /// Pressing the gear must hide the dropdown and put Settings in front.
+    private static func settingsButton(_ dropdown: NSWindow) async {
+        dropdown.orderFrontRegardless()
+        try? await Task.sleep(for: .milliseconds(500))
+        let pressed = press(dropdown, role: .button, "Settings")
+        let shown = await wait(5) {
+            guard let s = SettingsPresenter.settingsWindow else { return false }
+            return s.isVisible && s.isKeyWindow
+        }
+        let front = NSApp.orderedWindows.first { $0.isVisible && $0.className != "NSStatusBarWindow" }
+        report(pressed && shown && !dropdown.isVisible && front === SettingsPresenter.settingsWindow,
+               "dropdown Settings button",
+               "dropdown visible=\(dropdown.isVisible), Settings key=\(SettingsPresenter.settingsWindow?.isKeyWindow ?? false), front window='\(front?.title ?? "-")'")
     }
 
     private static func settingsControls(model: AppModel) async {
