@@ -130,6 +130,15 @@ func runHelperDaemonChecks() {
         // Unprivileged SMC writes are refused, so the engine answers ERR.
         socketRequest(path, "FAN_AUTO_ALL\n")?.hasPrefix(getuid() == 0 ? "OK" : "ERR") ?? false
     }
+    check("helper: daemon runs purge and reports its exit status") {
+        // Unprivileged, /usr/sbin/purge refuses and exits non-zero.
+        socketRequest(path, "PURGE\n")?.hasPrefix(getuid() == 0 ? "OK" : "ERR purge exited") ?? false
+    }
+    check("helper: daemon watchdog fires without fans to restore") {
+        // The watchdog timer first fires 10 s after start; the daemon must survive it.
+        Thread.sleep(forTimeInterval: 10.5)
+        return socketRequest(path, "PING\n") == "OK \(HelperConstants.version)"
+    }
     check("helper: daemon shuts down on SIGTERM and removes its socket") {
         daemon.terminate()
         daemon.waitUntilExit()

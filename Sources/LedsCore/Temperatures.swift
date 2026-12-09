@@ -24,6 +24,11 @@ public struct TemperatureReading: Sendable, Equatable {
 
     public init() {}
 
+    /// One-decimal reading for `LedsHelper probe`, "-" when the group has no sensor.
+    public func probeValue(_ group: TemperatureGroup) -> String {
+        groups[group].map { String(format: "%.1f", $0) } ?? "-"
+    }
+
     public static func == (lhs: TemperatureReading, rhs: TemperatureReading) -> Bool {
         lhs.groups == rhs.groups && lhs.cpuMax == rhs.cpuMax && lhs.sensors.map(\.name) == rhs.sensors.map(\.name)
             && lhs.sensors.map(\.value) == rhs.sensors.map(\.value)

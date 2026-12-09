@@ -18,13 +18,19 @@ extension SMC: FanHardware {}
 public final class HelperEngine: @unchecked Sendable {
     private let hardware: FanHardware
     private let purge: () throws -> Int32
+    private let log: (String) -> Void
     private let lock = NSLock()
     private var lastContact: Date
     private var forcedByUs = false
 
     /// - Parameter purge: runs `/usr/sbin/purge` and returns its exit status.
-    public init(hardware: FanHardware, now: Date = Date(), purge: @escaping () throws -> Int32) {
+    /// - Parameter log: receives a line when the watchdog restores fan control.
+    public init(
+        hardware: FanHardware, now: Date = Date(), log: @escaping (String) -> Void = { _ in },
+        purge: @escaping () throws -> Int32
+    ) {
         self.hardware = hardware
+        self.log = log
         self.purge = purge
         self.lastContact = now
     }
@@ -72,6 +78,7 @@ public final class HelperEngine: @unchecked Sendable {
         guard forcedByUs, now.timeIntervalSince(lastContact) > HelperConstants.watchdogSeconds else { return false }
         try? hardware.setAllFansAuto()
         forcedByUs = false
+        log("app stopped checking in; restored automatic fan control")
         return true
     }
 

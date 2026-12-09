@@ -455,6 +455,16 @@ func runCoreCoverageChecks() {
         b.cpuMax = 60
         return equal && valueDiffers && nameDiffers && a != b
     }
+    check("probeValue formats present groups and dashes missing ones") {
+        var r = TemperatureReading()
+        r.groups[.cpu] = 45.25
+        return r.probeValue(.cpu) == "45.2" || r.probeValue(.cpu) == "45.3" ? r.probeValue(.gpu) == "-" : false
+    }
+    check("engine: watchdog restore works with the default logger") {
+        let engine = HelperEngine(hardware: FakeFans(), now: t0) { 0 }
+        _ = engine.execute(.fanSet(id: 0, rpm: 5000), now: t0)
+        return engine.watchdogTick(now: t0.addingTimeInterval(HelperConstants.watchdogSeconds + 1))
+    }
     check("summary sensors keep battery") { TemperatureReader.isSummarySensor("gas gauge battery") }
 
     check("reader groups Apple Silicon keys and filters invalid values") {

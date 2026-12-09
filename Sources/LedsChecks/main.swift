@@ -177,10 +177,12 @@ check("engine: failed write reports ERR and leaves fans unforced") {
 
 check("engine: watchdog restores auto after silence beyond the limit") {
     let hw = FakeFans()
-    let engine = HelperEngine(hardware: hw, now: t0) { 0 }
+    var logged: [String] = []
+    let engine = HelperEngine(hardware: hw, now: t0, log: { logged.append($0) }) { 0 }
     _ = engine.execute(.fanSet(id: 0, rpm: 6800), now: t0)
     let restored = engine.watchdogTick(now: t0.addingTimeInterval(HelperConstants.watchdogSeconds + 1))
     return restored && !engine.fansForcedByUs && hw.calls.last == "autoAll" && !hw.state[0].isManual
+        && logged == ["app stopped checking in; restored automatic fan control"]
 }
 
 check("engine: watchdog leaves fans alone while the app keeps pinging") {

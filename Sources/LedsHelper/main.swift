@@ -21,7 +21,7 @@ func probe() -> Never {
         let reading = TemperatureReader(smc: smc).read(includeAllSensors: true)
         print("Groups:")
         for g in TemperatureGroup.allCases {
-            print("  \(g.title): \(reading.groups[g].map { String(format: "%.1f", $0) } ?? "-")")
+            print("  \(g.title): \(reading.probeValue(g))")
         }
         print("Sensors: \(reading.sensors.count)")
         for s in reading.sensors { print("  \(s.name) = \(String(format: "%.1f", s.value))") }
@@ -42,7 +42,7 @@ final class Daemon {
         // LEDS_SMC_SERVICE, like LEDS_HELPER_SOCKET, exists only for unprivileged
         // testing; launchd starts the real daemon with an empty environment.
         let service = ProcessInfo.processInfo.environment["LEDS_SMC_SERVICE"] ?? "AppleSMC"
-        self.engine = HelperEngine(hardware: try SMC(serviceName: service)) {
+        self.engine = HelperEngine(hardware: try SMC(serviceName: service), log: log) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/sbin/purge")
             try p.run()
@@ -125,11 +125,7 @@ final class Daemon {
     private func startWatchdog() {
         let timer = DispatchSource.makeTimerSource(queue: .global())
         timer.schedule(deadline: .now() + 10, repeating: 10)
-        timer.setEventHandler { [weak self] in
-            if self?.engine.watchdogTick() == true {
-                log("app stopped checking in; restored automatic fan control")
-            }
-        }
+        timer.setEventHandler { [engine] in engine.watchdogTick() }
         timer.resume()
         watchdog = timer
     }
