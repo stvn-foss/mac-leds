@@ -1,0 +1,108 @@
+import Foundation
+import LedsCore
+import Observation
+import ServiceManagement
+
+struct AutomationEvent: Identifiable, Equatable {
+    let id = UUID()
+    let date: Date
+    let message: String
+}
+
+/// Root object shared by the menu bar, popover and settings window.
+@MainActor
+@Observable
+final class AppModel {
+    let preferences = Preferences()
+    let monitor = SystemMonitor()
+    let helper = HelperManager()
+    let fans: FanController
+    let memoryCleaner: MemoryCleaner
+    let diskCleaner = DiskCleaner()
+
+    private(set) var automationLog: [AutomationEvent] = []
+
+    // View state lives here: the CLT toolchain lacks the SwiftUI macro
+    // plugin that `@State` needs on the macOS 27 SDK.
+    var showCleanupInPopover = false
+    var settingsTab: SettingsTab = .general
+    private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
+    var launchAtLoginError: String?
+
+    @ObservationIgnored private var lastAutoMemory = Date.distantPast
+    @ObservationIgnored private var lastAutoDisk = Date.distantPast
+    @ObservationIgnored private var appliedInterval: Double = 0
+
+    init() {
+        fans = FanController(helper: helper)
+        memoryCleaner = MemoryCleaner(helper: helper)
+        monitor.onSample = { [weak self] in self?.afterSample() }
+    }
+
+    func start() {
+        helper.refresh()
+        applyInterval()
+    }
+
+    func applyInterval() {
+        guard appliedInterval != preferences.refreshInterval else { return }
+        appliedInterval = preferences.refreshInterval
+        monitor.start(interval: preferences.refreshInterval)
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            launchAtLoginError = nil
+        } catch {
+            launchAtLoginError = error.localizedDescription
+        }
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    private func log(_ message: String) {
+        automationLog.insert(AutomationEvent(date: Date(), message: message), at: 0)
+        if automationLog.count > 20 { automationLog.removeLast() }
+    }
+
+    private func afterSample() {
+        applyInterval()
+        fans.heartbeat()
+        runMemoryAutomation()
+        runDiskAutomation()
+    }
+
+    private func runMemoryAutomation() {
+        let p = preferences
+        let m = monitor.memory
+        let input = AutomationRules.MemoryInput(
+            enabled: p.autoMemoryClean, helperReady: helper.isReady, alreadyRunning: memoryCleaner.running,
+            lastRun: lastAutoMemory, cooldown: p.autoMemoryCooldownMinutes * 60,
+            triggerOnPressure: p.autoMemoryTrigger == .pressure, pressureLevel: m.pressure.rawValue,
+            usedPercent: m.usedFraction * 100, thresholdPercent: p.autoMemoryThreshold
+        )
+        guard AutomationRules.shouldCleanMemory(input) else { return }
+        lastAutoMemory = Date()
+        Task {
+            if await memoryCleaner.clean(interactive: false) {
+                log("Auto RAM cleanup: \(memoryCleaner.lastResult ?? "done")")
+            }
+        }
+    }
+
+    private func runDiskAutomation() {
+        let p = preferences
+        let disk = monitor.disk
+        let input = AutomationRules.DiskInput(
+            enabled: p.autoDiskClean, alreadyRunning: diskCleaner.cleaning, hasCategories: !p.autoDiskCategories.isEmpty,
+            totalBytes: disk.total, availableBytes: disk.available, thresholdGB: p.autoDiskThresholdGB, lastRun: lastAutoDisk
+        )
+        guard AutomationRules.shouldCleanDisk(input) else { return }
+        lastAutoDisk = Date()
+        Task {
+            let freed = await diskCleaner.clean(p.autoDiskCategories)
+            monitor.refreshDiskCapacity()
+            log("Auto disk cleanup (free space below \(Int(p.autoDiskThresholdGB)) GB): freed \(Format.file(freed))")
+        }
+    }
+}

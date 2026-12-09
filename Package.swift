@@ -5,6 +5,7 @@ let package = Package(
     name: "Leds",
     platforms: [.macOS(.v14)],
     products: [
+        .executable(name: "Leds", targets: ["Leds"]),
         .executable(name: "LedsHelper", targets: ["LedsHelper"]),
     ],
     targets: [
@@ -15,6 +16,11 @@ let package = Package(
         .executableTarget(
             name: "LedsHelper",
             dependencies: ["LedsCore"]
+        ),
+        .executableTarget(
+            name: "Leds",
+            dependencies: ["LedsCore"],
+            linkerSettings: [.linkedFramework("IOKit"), .linkedFramework("ServiceManagement")]
         ),
     ]
 )

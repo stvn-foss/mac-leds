@@ -1,0 +1,48 @@
+import Foundation
+import Observation
+import LedsCore
+
+/// Frees inactive file cache with `purge`. App memory is never touched:
+/// purge only drops pages the kernel can rebuild from disk.
+@MainActor
+@Observable
+final class MemoryCleaner {
+    private(set) var running = false
+    private(set) var lastResult: String?
+    private(set) var lastRun: Date?
+
+    @ObservationIgnored private let helper: HelperManager
+
+    init(helper: HelperManager) {
+        self.helper = helper
+    }
+
+    /// - Parameter interactive: allows an admin prompt when the helper is
+    ///   absent. Automatic runs never prompt.
+    @discardableResult
+    func clean(interactive: Bool) async -> Bool {
+        guard !running else { return false }
+        running = true
+        defer { running = false }
+
+        let sampler = MemorySampler()
+        let before = sampler.sample()
+        do {
+            if helper.isReady {
+                _ = try await helper.send(.purge, timeout: 60)
+            } else if interactive {
+                try await AdminShell.run("/usr/sbin/purge", prompt: "Leds needs administrator rights to free memory.")
+            } else {
+                return false
+            }
+        } catch {
+            lastResult = error.localizedDescription
+            return false
+        }
+        let after = sampler.sample()
+        let freed = after.free > before.free ? after.free - before.free : 0
+        lastRun = Date()
+        lastResult = "Freed \(Format.memory(freed)) of cached memory"
+        return true
+    }
+}

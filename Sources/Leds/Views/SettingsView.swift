@@ -1,0 +1,345 @@
+import LedsCore
+import SwiftUI
+
+enum SettingsTab: String, Hashable {
+    case general, menuBar, fans, cleanup, sensors
+}
+
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        TabView(selection: $model.settingsTab) {
+            GeneralTab().tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsTab.general)
+            MenuBarTab().tabItem { Label("Menu Bar", systemImage: "menubar.rectangle") }.tag(SettingsTab.menuBar)
+            FansTab().tabItem { Label("Fans", systemImage: "fan") }.tag(SettingsTab.fans)
+            CleanupTab().tabItem { Label("Cleanup", systemImage: "sparkles") }.tag(SettingsTab.cleanup)
+            SensorsTab().tabItem { Label("Sensors", systemImage: "thermometer.medium") }.tag(SettingsTab.sensors)
+        }
+        .frame(width: 540, height: 500)
+        .onChange(of: model.settingsTab, initial: true) { _, newTab in
+            model.monitor.includeAllSensors = newTab == .sensors
+        }
+        .onDisappear { model.monitor.includeAllSensors = false }
+    }
+}
+
+// MARK: - General
+
+private struct GeneralTab: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var prefs = model.preferences
+        Form {
+            Section("Startup") {
+                Toggle("Launch at login", isOn: Binding(
+                    get: { model.launchAtLogin },
+                    set: { model.setLaunchAtLogin($0) }
+                ))
+                .accessibilityLabel("Launch at login")
+                if let error = model.launchAtLoginError {
+                    Text(error).font(.caption).foregroundStyle(.red)
+                }
+            }
+            Section("Monitoring") {
+                Picker("Refresh every", selection: $prefs.refreshInterval) {
+                    Text("1 second").tag(1.0)
+                    Text("2 seconds").tag(2.0)
+                    Text("3 seconds").tag(3.0)
+                    Text("5 seconds").tag(5.0)
+                }
+                Picker("Temperature unit", selection: $prefs.temperatureUnit) {
+                    Text("Celsius (°C)").tag(TemperatureUnit.celsius)
+                    Text("Fahrenheit (°F)").tag(TemperatureUnit.fahrenheit)
+                }
+            }
+            HelperSection()
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct HelperSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let helper = model.helper
+        Section {
+            LabeledContent("Status") {
+                HStack(spacing: 6) {
+                    Circle().fill(helper.state == .running ? Color.green : Color.orange).frame(width: 8, height: 8)
+                    Text(helper.state.title)
+                }
+            }
+            HStack {
+                Spacer()
+                if helper.state == .running {
+                    Button("Uninstall Helper") { Task { await helper.uninstall() } }
+                } else {
+                    Button(helper.state == .notInstalled ? "Install Helper…" : "Update Helper…") {
+                        Task { await helper.install() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .disabled(helper.busy)
+            if let error = helper.lastError {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+        } header: {
+            Text("Privileged helper")
+        } footer: {
+            Text("Fan control and automatic RAM cleanup need root access. The helper runs as a launch daemon, accepts only a fixed set of commands from your user account, and returns fans to automatic control if Leds stops responding.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+// MARK: - Menu bar
+
+private struct MenuBarTab: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var prefs = model.preferences
+        Form {
+            Section("Show in menu bar") {
+                Toggle("CPU usage", isOn: $prefs.showCPU)
+                    .accessibilityLabel("CPU usage")
+                Toggle("Memory usage", isOn: $prefs.showMemory)
+                    .accessibilityLabel("Memory usage")
+                Toggle("Disk usage", isOn: $prefs.showDisk)
+                    .accessibilityLabel("Disk usage")
+                Toggle("Network upload / download", isOn: $prefs.showNetwork)
+                    .accessibilityLabel("Network upload / download")
+                Toggle("Temperature", isOn: $prefs.showTemperature)
+                    .accessibilityLabel("Temperature")
+                Picker("Temperature sensor", selection: $prefs.menuBarTemperature) {
+                    ForEach(TemperatureGroup.allCases) { g in
+                        Text(g.title).tag(g)
+                    }
+                }
+                .disabled(!prefs.showTemperature)
+            }
+            Section("Preview") {
+                HStack {
+                    Spacer()
+                    MenuBarLabel(model: model)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+                    Spacer()
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: - Fans
+
+private struct FansTab: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var prefs = model.preferences
+        @Bindable var fans = model.fans
+        let list = model.monitor.fans
+        let ready = model.helper.isReady
+        Form {
+            if list.isEmpty {
+                Section {
+                    Text("This Mac has no controllable fans.").foregroundStyle(.secondary)
+                }
+            } else {
+                Section("Current") {
+                    ForEach(list) { fan in
+                        LabeledContent("Fan \(fan.id + 1)") {
+                            HStack(spacing: 10) {
+                                UsageBar(fraction: fan.fraction, color: .teal).frame(width: 140)
+                                Text(Format.fanSpeed(fan.current)).monospacedDigit().frame(width: 76, alignment: .trailing)
+                                Text(fan.isManual ? "Manual" : "Auto")
+                                    .font(.caption)
+                                    .foregroundStyle(fan.isManual ? .orange : .secondary)
+                                    .frame(width: 44)
+                            }
+                        }
+                    }
+                    if let first = list.first {
+                        LabeledContent("Range", value: "\(Int(first.minimum)) – \(Int(first.maximum)) rpm")
+                    }
+                }
+                Section("Mode") {
+                    Picker("Mode", selection: Binding(
+                        get: { fans.mode },
+                        set: { mode in Task { await fans.apply(mode, fans: list, boostPercent: prefs.boostValue) } }
+                    )) {
+                        ForEach(FanMode.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    LabeledContent("Boost level") {
+                        HStack {
+                            Slider(value: $prefs.fanBoostPercent, in: 30...95, step: 5)
+                            Text("\(Int(prefs.fanBoostPercent))%").monospacedDigit().frame(width: 40, alignment: .trailing)
+                        }
+                    }
+                    if let first = list.first {
+                        LabeledContent("Custom speed") {
+                            HStack {
+                                Slider(value: $fans.customRPM, in: first.minimum...first.maximum, step: 100)
+                                Text(Format.rpm(fans.customRPM)).monospacedDigit().frame(width: 76, alignment: .trailing)
+                            }
+                        }
+                        HStack {
+                            Spacer()
+                            Button("Apply Custom Speed") {
+                                Task { await fans.apply(.custom, fans: list, boostPercent: prefs.fanBoostPercent) }
+                            }
+                        }
+                    }
+                    if let error = fans.lastError {
+                        Text(error).font(.caption).foregroundStyle(.red)
+                    }
+                }
+                .disabled(!ready || fans.applying)
+                Section {
+                    Text(ready
+                         ? "Fans return to automatic control when you choose Auto, quit Leds, or if Leds stops responding for \(Int(HelperConstants.watchdogSeconds)) seconds."
+                         : "Install the privileged helper in General to control fans.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private extension Preferences {
+    var boostValue: Double { fanBoostPercent }
+}
+
+// MARK: - Cleanup
+
+private struct CleanupTab: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var prefs = model.preferences
+        let m = model.monitor.memory
+        Form {
+            Section("Memory") {
+                LabeledContent("Cached memory") {
+                    Text("\(Format.memory(m.cached)) · pressure \(m.pressure.title.lowercased())").monospacedDigit()
+                }
+                HStack {
+                    if let result = model.memoryCleaner.lastResult {
+                        Text(result).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(model.memoryCleaner.running ? "Freeing…" : "Free Up RAM Now") {
+                        Task { await model.memoryCleaner.clean(interactive: true) }
+                    }
+                    .disabled(model.memoryCleaner.running)
+                }
+                Toggle("Clean automatically", isOn: $prefs.autoMemoryClean)
+                    .accessibilityLabel("Clean memory automatically")
+                    .disabled(!model.helper.isReady)
+                Picker("When", selection: $prefs.autoMemoryTrigger) {
+                    ForEach(MemoryTrigger.allCases) { Text($0.title).tag($0) }
+                }
+                .disabled(!prefs.autoMemoryClean)
+                if prefs.autoMemoryTrigger == .usage {
+                    LabeledContent("Threshold") {
+                        HStack {
+                            Slider(value: $prefs.autoMemoryThreshold, in: 60...95, step: 5)
+                            Text("\(Int(prefs.autoMemoryThreshold))%").monospacedDigit().frame(width: 40, alignment: .trailing)
+                        }
+                    }
+                    .disabled(!prefs.autoMemoryClean)
+                }
+                Picker("At most every", selection: $prefs.autoMemoryCooldownMinutes) {
+                    Text("5 minutes").tag(5.0)
+                    Text("15 minutes").tag(15.0)
+                    Text("30 minutes").tag(30.0)
+                    Text("1 hour").tag(60.0)
+                }
+                .disabled(!prefs.autoMemoryClean)
+                if !model.helper.isReady {
+                    Text("Automatic cleanup needs the privileged helper (General tab).").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Section("Disk") {
+                DiskCleanupPanel(compact: false)
+                    .task { await model.diskCleaner.scan() }
+            }
+            Section("Automatic disk cleanup") {
+                Toggle("Clean when free space drops below", isOn: $prefs.autoDiskClean)
+                    .accessibilityLabel("Clean when free space drops below")
+                LabeledContent("Free space threshold") {
+                    HStack {
+                        Slider(value: $prefs.autoDiskThresholdGB, in: 5...100, step: 5)
+                        Text("\(Int(prefs.autoDiskThresholdGB)) GB").monospacedDigit().frame(width: 50, alignment: .trailing)
+                    }
+                }
+                .disabled(!prefs.autoDiskClean)
+                ForEach(CleanupCategory.allCases.filter { $0 != .trash }) { c in
+                    Toggle(c.title, isOn: Binding(
+                        get: { prefs.autoDiskCategories.contains(c) },
+                        set: { on in
+                            if on { prefs.autoDiskCategories.insert(c) } else { prefs.autoDiskCategories.remove(c) }
+                        }
+                    ))
+                    .disabled(!prefs.autoDiskClean)
+                }
+            }
+            if !model.automationLog.isEmpty {
+                Section("Recent automatic actions") {
+                    ForEach(model.automationLog) { event in
+                        LabeledContent(event.message) { Text(Format.time(event.date)).foregroundStyle(.secondary) }
+                            .font(.caption)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: - Sensors
+
+private struct SensorsTab: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let t = model.monitor.temperatures
+        let unit = model.preferences.temperatureUnit
+        Form {
+            Section("Summary") {
+                ForEach(TemperatureGroup.allCases) { g in
+                    LabeledContent(g.title) {
+                        Text(Format.temperature(t.groups[g], unit: unit))
+                            .monospacedDigit()
+                            .foregroundStyle(Level.color(forCelsius: t.groups[g]))
+                    }
+                }
+                if let peak = t.cpuMax {
+                    LabeledContent("CPU hottest core") { Text(Format.temperature(peak, unit: unit)).monospacedDigit() }
+                }
+            }
+            Section("All sensors (\(t.sensors.count))") {
+                if t.sensors.isEmpty {
+                    Text("Reading…").foregroundStyle(.secondary)
+                }
+                ForEach(t.sensors, id: \.name) { s in
+                    LabeledContent(s.name) { Text(Format.temperature(s.value, unit: unit)).monospacedDigit() }
+                        .font(.system(size: 11))
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}

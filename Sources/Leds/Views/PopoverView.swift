@@ -1,0 +1,361 @@
+import LedsCore
+import SwiftUI
+
+struct PopoverView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(spacing: 8) {
+            header
+            CPUSection()
+            MemorySection()
+            DiskSection()
+            NetworkSection()
+            SensorsSection()
+            QuickActions()
+        }
+        .padding(12)
+        .frame(width: 340)
+        .onAppear { model.helper.refresh() }
+    }
+
+    private var header: some View {
+        HStack {
+            Text("Leds").font(.system(size: 13, weight: .bold))
+            Text(Host.current().localizedName ?? "").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            Spacer()
+            Button {
+                openWindow(id: "settings")
+                NSApp.activate(ignoringOtherApps: true)
+            } label: {
+                Image(systemName: "gearshape")
+            }
+            .help("Settings")
+            .accessibilityLabel("Settings")
+            Button {
+                NSApp.terminate(nil)
+            } label: {
+                Image(systemName: "power")
+            }
+            .help("Quit Leds")
+            .accessibilityLabel("Quit Leds")
+        }
+        .buttonStyle(.borderless)
+        .font(.system(size: 13))
+    }
+}
+
+private struct CPUSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let cpu = model.monitor.cpu
+        SectionCard(title: "CPU", symbol: "cpu") {
+            Text(Format.percent(cpu.total)).font(.system(size: 13, weight: .semibold).monospacedDigit())
+        } content: {
+            UsageBar(fraction: cpu.total)
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 10) {
+                        Stat(label: "User", value: Format.percent(cpu.user))
+                        Stat(label: "System", value: Format.percent(cpu.system))
+                    }
+                    Stat(label: "Load", value: String(format: "%.2f  %.2f  %.2f", cpu.load1, cpu.load5, cpu.load15))
+                }
+                Spacer(minLength: 0)
+                Sparkline(values: model.monitor.cpuHistory.values, maxValue: 1)
+                    .frame(width: 120, height: 32)
+            }
+            if !cpu.perCore.isEmpty {
+                HStack(alignment: .bottom, spacing: 2) {
+                    ForEach(Array(cpu.perCore.enumerated()), id: \.offset) { _, v in
+                        GeometryReader { geo in
+                            VStack {
+                                Spacer(minLength: 0)
+                                RoundedRectangle(cornerRadius: 1.5)
+                                    .fill(Level.color(forFraction: v))
+                                    .frame(height: max(2, geo.size.height * v))
+                            }
+                        }
+                        .background(RoundedRectangle(cornerRadius: 1.5).fill(Color.primary.opacity(0.06)))
+                    }
+                }
+                .frame(height: 16)
+                .help("Per-core usage")
+            }
+        }
+    }
+}
+
+private struct MemorySection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let m = model.monitor.memory
+        let total = Double(max(m.total, 1))
+        SectionCard(title: "Memory", symbol: "memorychip") {
+            Chip(text: m.pressure.title, color: m.pressure == .normal ? .green : (m.pressure == .warning ? .orange : .red))
+            Text("\(Format.memory(m.used)) / \(Format.memory(m.total))")
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+        } content: {
+            StackedBar(segments: [
+                .init(fraction: Double(m.app) / total, color: .blue),
+                .init(fraction: Double(m.wired) / total, color: .orange),
+                .init(fraction: Double(m.compressed) / total, color: .purple),
+                .init(fraction: Double(m.cached) / total, color: .gray.opacity(0.5)),
+            ])
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 3) {
+                GridRow {
+                    Stat(label: "App", value: Format.memory(m.app), color: .blue)
+                    Stat(label: "Wired", value: Format.memory(m.wired), color: .orange)
+                }
+                GridRow {
+                    Stat(label: "Compressed", value: Format.memory(m.compressed), color: .purple)
+                    Stat(label: "Cached", value: Format.memory(m.cached), color: .gray.opacity(0.5))
+                }
+                GridRow {
+                    Stat(label: "Free", value: Format.memory(m.free))
+                    Stat(label: "Swap", value: Format.memory(m.swapUsed))
+                }
+            }
+        }
+    }
+}
+
+private struct DiskSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let d = model.monitor.disk
+        SectionCard(title: "Disk", symbol: "internaldrive") {
+            Text("\(Format.file(d.available)) free")
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+        } content: {
+            UsageBar(fraction: d.usedFraction)
+            HStack(spacing: 12) {
+                Stat(label: "Used", value: "\(Format.file(d.used)) of \(Format.file(d.total))")
+                Spacer()
+                Stat(label: "R", value: Format.rate(d.readRate))
+                Stat(label: "W", value: Format.rate(d.writeRate))
+            }
+        }
+    }
+}
+
+private struct NetworkSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let n = model.monitor.network
+        let peak = max(model.monitor.downHistory.values.max() ?? 0, model.monitor.upHistory.values.max() ?? 0, 1)
+        SectionCard(title: "Network", symbol: "network") {
+            Text(n.interfaces.joined(separator: ", ")).font(.system(size: 10)).foregroundStyle(.secondary)
+        } content: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(Format.rate(n.downRate), systemImage: "arrow.down")
+                        .foregroundStyle(.blue)
+                    Label(Format.rate(n.upRate), systemImage: "arrow.up")
+                        .foregroundStyle(.pink)
+                }
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .frame(width: 104, alignment: .leading)
+                ZStack {
+                    Sparkline(values: model.monitor.downHistory.values, maxValue: peak, color: .blue)
+                    Sparkline(values: model.monitor.upHistory.values, maxValue: peak, color: .pink)
+                }
+                .frame(height: 36)
+            }
+            HStack {
+                Stat(label: "Total ↓", value: Format.file(n.totalDown))
+                Spacer()
+                Stat(label: "Total ↑", value: Format.file(n.totalUp))
+            }
+        }
+    }
+}
+
+private struct SensorsSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let t = model.monitor.temperatures
+        let unit = model.preferences.temperatureUnit
+        let groups = TemperatureGroup.allCases.filter { t.groups[$0] != nil }
+        SectionCard(title: "Sensors", symbol: "thermometer.medium") {
+            if let maxCPU = t.cpuMax {
+                Text("CPU peak \(Format.temperature(maxCPU, unit: unit))").font(.system(size: 10)).foregroundStyle(.secondary)
+            }
+        } content: {
+            if groups.isEmpty {
+                Text(model.monitor.smcAvailable ? "Reading sensors…" : "Sensors unavailable on this Mac")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                    ForEach(groups) { g in
+                        VStack(spacing: 1) {
+                            Text(g.title).font(.system(size: 10)).foregroundStyle(.secondary)
+                            Text(Format.temperature(t.groups[g], unit: unit))
+                                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                                .foregroundStyle(Level.color(forCelsius: t.groups[g]))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.04)))
+                    }
+                }
+            }
+            ForEach(model.monitor.fans) { fan in
+                HStack(spacing: 8) {
+                    Image(systemName: "fan").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("Fan \(fan.id + 1)").font(.system(size: 11)).frame(width: 40, alignment: .leading)
+                    UsageBar(fraction: fan.fraction, color: .teal, height: 5)
+                    Text(Format.fanSpeed(fan.current))
+                        .font(.system(size: 11).monospacedDigit())
+                        .frame(width: 70, alignment: .trailing)
+                }
+            }
+        }
+    }
+}
+
+private struct QuickActions: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let helperReady = model.helper.isReady
+        SectionCard(title: "Quick actions", symbol: "bolt") {
+            if !helperReady {
+                Text("Helper: \(model.helper.state.title)").font(.system(size: 10)).foregroundStyle(.orange)
+            }
+        } content: {
+            if !model.monitor.fans.isEmpty {
+                fanControl(helperReady: helperReady)
+            }
+            HStack(spacing: 8) {
+                Button {
+                    Task { await model.memoryCleaner.clean(interactive: true) }
+                } label: {
+                    actionLabel(model.memoryCleaner.running ? "Freeing…" : "Free up RAM", symbol: "memorychip")
+                }
+                .disabled(model.memoryCleaner.running)
+
+                Button {
+                    model.showCleanupInPopover.toggle()
+                    if model.showCleanupInPopover { Task { await model.diskCleaner.scan() } }
+                } label: {
+                    actionLabel("Clean disk", symbol: model.showCleanupInPopover ? "chevron.up" : "internaldrive")
+                }
+            }
+            .controlSize(.regular)
+            if model.showCleanupInPopover {
+                DiskCleanupPanel(compact: true)
+            }
+            if let status = statusMessage {
+                Text(status).font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var statusMessage: String? {
+        model.fans.lastError ?? model.memoryCleaner.lastResult
+    }
+
+    @ViewBuilder
+    private func fanControl(helperReady: Bool) -> some View {
+        @Bindable var fans = model.fans
+        let externallyControlled = model.fans.mode == .auto && model.monitor.fans.contains { $0.isManual }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Fans").font(.system(size: 11)).foregroundStyle(.secondary)
+                Picker("Fans", selection: Binding(
+                    get: { model.fans.mode == .custom ? .auto : model.fans.mode },
+                    set: { mode in
+                        Task { await model.fans.apply(mode, fans: model.monitor.fans, boostPercent: model.preferences.fanBoostPercent) }
+                    }
+                )) {
+                    ForEach([FanMode.auto, .boost, .max]) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .disabled(!helperReady || model.fans.applying)
+            }
+            if model.fans.applying {
+                Text("Applying… the system can take up to 10 s to hand over the fans.")
+                    .font(.system(size: 10)).foregroundStyle(.secondary)
+            }
+            if externallyControlled {
+                Text("Fans are in manual mode, set by another app.").font(.system(size: 10)).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private func actionLabel(_ title: String, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.system(size: 12))
+            .frame(maxWidth: .infinity)
+    }
+}
+
+/// Category list with sizes and a Clean button; shared by popover and settings.
+struct DiskCleanupPanel: View {
+    @Environment(AppModel.self) private var model
+    var compact: Bool
+
+    var body: some View {
+        @Bindable var cleaner = model.diskCleaner
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(CleanupCategory.allCases) { category in
+                let scan = cleaner.scans[category]
+                Toggle(isOn: Binding(
+                    get: { cleaner.selection.contains(category) },
+                    set: { on in
+                        if on { cleaner.selection.insert(category) } else { cleaner.selection.remove(category) }
+                    }
+                )) {
+                    HStack {
+                        Image(systemName: category.symbol).frame(width: 16).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(category.title)
+                            if !compact {
+                                Text(category.detail).font(.system(size: 10)).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Text(sizeText(scan, category: category))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.system(size: 11))
+                }
+                .toggleStyle(.checkbox)
+                .accessibilityLabel(category.title)
+            }
+            HStack {
+                if let result = cleaner.lastResult {
+                    Text(result).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer()
+                Button(cleaner.cleaning ? "Cleaning…" : "Clean \(Format.file(cleaner.selectedBytes))") {
+                    Task {
+                        await cleaner.clean(cleaner.selection)
+                        model.monitor.refreshDiskCapacity()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(cleaner.cleaning || cleaner.scanning || cleaner.selection.isEmpty)
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func sizeText(_ scan: CategoryScan?, category: CleanupCategory) -> String {
+        if model.diskCleaner.scanning && scan == nil { return "Scanning…" }
+        guard let scan else { return "—" }
+        if !scan.readable && scan.bytes == 0 {
+            return category == .trash ? "via Finder" : "No access"
+        }
+        return Format.file(scan.bytes)
+    }
+}
