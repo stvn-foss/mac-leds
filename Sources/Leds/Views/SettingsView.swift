@@ -27,10 +27,7 @@ struct SettingsView: View {
         .controlSize(.small)
         .font(.system(size: 12))
         .frame(width: 460, height: 420)
-        .onChange(of: model.settingsTab, initial: true) { _, newTab in
-            model.monitor.includeAllSensors = newTab == .sensors
-        }
-        .onDisappear { model.monitor.includeAllSensors = false }
+        .onChange(of: model.preferences.monitorAllSensors) { model.applyInterval() }
     }
 }
 
@@ -112,10 +109,9 @@ private struct GeneralTab: View {
                     Text(error).font(.caption).foregroundStyle(.red)
                 }
                 Picker("Refresh every", selection: $prefs.refreshInterval) {
-                    Text("1 second").tag(1.0)
-                    Text("2 seconds").tag(2.0)
-                    Text("3 seconds").tag(3.0)
-                    Text("5 seconds").tag(5.0)
+                    ForEach(Preferences.refreshIntervals, id: \.self) { seconds in
+                        Text(seconds == 1 ? "1 second" : "\(Int(seconds)) seconds").tag(seconds)
+                    }
                 }
                 Picker("Temperature unit", selection: $prefs.temperatureUnit) {
                     Text("Celsius (°C)").tag(TemperatureUnit.celsius)
@@ -353,7 +349,7 @@ private struct CleanupTab: View {
                     }
                 }
                 .disabled(!prefs.autoDiskClean)
-                ForEach(CleanupCategory.allCases.filter { $0 != .trash }) { c in
+                ForEach(CleanupCategory.general.filter { $0 != .trash } + model.diskCleaner.installedDeveloperTools) { c in
                     Toggle(c.title, isOn: Binding(
                         get: { prefs.autoDiskCategories.contains(c) },
                         set: { on in
@@ -382,6 +378,7 @@ private struct SensorsTab: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        @Bindable var prefs = model.preferences
         let t = model.monitor.temperatures
         let unit = model.preferences.temperatureUnit
         Form {
@@ -397,14 +394,23 @@ private struct SensorsTab: View {
                     LabeledContent("CPU hottest core") { Text(Format.temperature(peak, unit: unit)).monospacedDigit() }
                 }
             }
-            Section("All sensors (\(t.sensors.count))") {
-                if t.sensors.isEmpty {
-                    Text("Reading…").foregroundStyle(.secondary)
+            Section {
+                Toggle("Monitor all sensors", isOn: $prefs.monitorAllSensors)
+                    .accessibilityLabel("Monitor all sensors")
+                if prefs.monitorAllSensors {
+                    if t.sensors.isEmpty {
+                        Text("Reading…").foregroundStyle(.secondary)
+                    }
+                    ForEach(t.sensors, id: \.name) { s in
+                        LabeledContent(s.name) { Text(Format.temperature(s.value, unit: unit)).monospacedDigit() }
+                            .font(.system(size: 11))
+                    }
                 }
-                ForEach(t.sensors, id: \.name) { s in
-                    LabeledContent(s.name) { Text(Format.temperature(s.value, unit: unit)).monospacedDigit() }
-                        .font(.system(size: 11))
-                }
+            } header: {
+                Text(prefs.monitorAllSensors ? "All sensors (\(t.sensors.count))" : "All sensors")
+            } footer: {
+                Text("Off by default to save battery: only the sensors behind the summary are read. Turn on to read every sensor on each refresh.")
+                    .font(.system(size: 10)).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

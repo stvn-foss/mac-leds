@@ -68,6 +68,12 @@ public final class TemperatureReader: @unchecked Sendable {
         values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
     }
 
+    /// HID sensors the summary groups need: SoC dies, SSD and battery.
+    public static func isSummarySensor(_ name: String) -> Bool {
+        name.hasPrefix("PMU tdie") || name.localizedCaseInsensitiveContains("NAND")
+            || name.localizedCaseInsensitiveContains("battery")
+    }
+
     public func read(includeAllSensors: Bool) -> TemperatureReading {
         var r = TemperatureReading()
         if let smc {
@@ -83,7 +89,7 @@ public final class TemperatureReader: @unchecked Sendable {
             }
         }
         if let hid {
-            let values = hid.read()
+            let values = includeAllSensors ? hid.read() : hid.read(where: Self.isSummarySensor)
             let dies = values.filter { $0.key.hasPrefix("PMU tdie") }.map(\.value)
             r.groups[.soc] = dies.max()
             if let nand = values.first(where: { $0.key.localizedCaseInsensitiveContains("NAND") })?.value {

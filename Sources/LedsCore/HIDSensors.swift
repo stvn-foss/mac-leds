@@ -53,9 +53,12 @@ public final class HIDTemperatureSensors: @unchecked Sendable {
     }
 
     /// Current readings keyed by sensor name. Duplicate names are averaged.
-    public func read() -> [String: Double] {
+    /// Reads every sensor, or only those whose name passes `include`.
+    /// Each sensor is a separate IPC round trip, so filtering by name first
+    /// is what keeps summary-only monitoring cheap.
+    public func read(where include: ((String) -> Bool)? = nil) -> [String: Double] {
         var sums: [String: (Double, Int)] = [:]
-        for s in services {
+        for s in services where include?(s.name) ?? true {
             guard let event = copyEvent(s.ref, Self.temperatureEventType, 0, 0)?.takeRetainedValue() else { continue }
             let value = getFloat(event, Self.temperatureField)
             // Sensors that are powered down report 0 or nonsense; drop them.

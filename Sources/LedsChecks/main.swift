@@ -264,13 +264,33 @@ check("rules: disk ignores unread capacity") { !AutomationRules.shouldCleanDisk(
 
 // MARK: Live hardware (skipped where unavailable)
 
+check("DockerSize parses decimal units") { DockerSize.parse("1.5GB") == 1_500_000_000 }
+check("DockerSize parses kB") { DockerSize.parse("512kB") == 512_000 }
+check("DockerSize parses zero") { DockerSize.parse("0B") == 0 }
+check("DockerSize ignores trailing percentage") { DockerSize.parse("2.1GB (45%)") == 2_100_000_000 }
+check("DockerSize rejects garbage") { DockerSize.parse("lots") == nil }
+check("summary sensors keep SoC dies") { TemperatureReader.isSummarySensor("PMU tdie3") }
+check("summary sensors keep NAND") { TemperatureReader.isSummarySensor("NAND CH0 temp") }
+check("summary sensors drop other die sensors") { !TemperatureReader.isSummarySensor("PMU tdev1") }
+
 if let smc = try? SMC() {
     check("live: SMC enumerates keys") { smc.keyCount() > 0 }
     let fans = smc.fans()
     if !fans.isEmpty {
         check("live: fan ranges are sane") { fans.allSatisfy { $0.minimum > 0 && $0.maximum > $0.minimum } }
     }
-    let reading = TemperatureReader(smc: smc).read(includeAllSensors: false)
+    let reader = TemperatureReader(smc: smc)
+    let reading = reader.read(includeAllSensors: false)
+    let full = reader.read(includeAllSensors: true)
+    func cost(_ all: Bool) -> Double {
+        let start = Date()
+        for _ in 0..<20 { _ = reader.read(includeAllSensors: all) }
+        return Date().timeIntervalSince(start) / 20 * 1000
+    }
+    print(String(format: "  sensor read cost: summary %.2f ms, all %.2f ms (%d sensors)", cost(false), cost(true), full.sensors.count))
+    check("live: summary-only read yields the same groups as a full read") {
+        Set(reading.groups.keys) == Set(full.groups.keys) && reading.sensors.isEmpty && !full.sensors.isEmpty
+    }
     check("live: CPU temperature within 10–110 °C") {
         guard let t = reading.groups[.cpu] else { return false }
         return (10...110).contains(t)

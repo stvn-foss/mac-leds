@@ -45,6 +45,7 @@ final class AppModel {
     }
 
     func applyInterval() {
+        monitor.includeAllSensors = preferences.monitorAllSensors
         guard appliedInterval != preferences.refreshInterval else { return }
         appliedInterval = preferences.refreshInterval
         monitor.start(interval: preferences.refreshInterval)

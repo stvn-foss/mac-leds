@@ -68,16 +68,14 @@ private struct MenuBarContent: View {
             if let cpu = s.cpu { Column(caption: "CPU", value: cpu) }
             if let memory = s.memory { Column(caption: "RAM", value: memory) }
             if let disk = s.disk { Column(caption: "SSD", value: disk) }
-            if let up = s.up, let down = s.down {
-                VStack(alignment: .trailing, spacing: -2) {
-                    Text("↑" + up)
-                    Text("↓" + down)
-                }
-                .font(.system(size: 8, weight: .medium).monospacedDigit())
-                .frame(width: 32, alignment: .trailing)
-            }
             if let caption = s.temperatureCaption, let value = s.temperature {
                 Column(caption: caption, value: value)
+            }
+            // Network goes last: its width varies the most, so it should not
+            // push the fixed-width columns around.
+            if let up = s.up, let down = s.down {
+                Column(caption: "↑ UP", value: up, width: 28)
+                Column(caption: "↓ DOWN", value: down, width: 30)
             }
         }
         .foregroundStyle(.black)
@@ -89,6 +87,7 @@ private struct MenuBarContent: View {
 private struct Column: View {
     let caption: String
     let value: String
+    var width: CGFloat = 24
 
     var body: some View {
         VStack(spacing: -2) {
@@ -96,6 +95,6 @@ private struct Column: View {
             Text(value).font(.system(size: 10, weight: .semibold).monospacedDigit())
         }
         // Fixed width keeps neighbours still as digits change (9% → 10%).
-        .frame(width: 24)
+        .frame(width: width)
     }
 }

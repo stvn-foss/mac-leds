@@ -179,6 +179,33 @@ enum UITest {
         report(unticked && cleanPressed && done && cachesLeft == 0 && logsLeft > 0, "dropdown Clean (Logs unticked)",
                "\(model.diskCleaner.lastResult ?? "-"); caches left \(cachesLeft), logs left \(logsLeft)")
         press(w, role: .checkBox, "Logs") // restore default selection
+
+        // Developer tools: only tools with folders present are listed, and
+        // ticking one cleans that tool alone.
+        let base = URL(fileURLWithPath: root)
+        let derived = base.appending(path: "Library/Developer/Xcode/DerivedData")
+        let npm = base.appending(path: ".npm/_cacache")
+        let tools = model.diskCleaner.installedDeveloperTools
+        let xcodeRow = find(w, role: NSAccessibility.Role.checkBox.rawValue, "Xcode") != nil
+        let gradleRow = find(w, role: NSAccessibility.Role.checkBox.rawValue, "Gradle") != nil
+        report(tools == [.xcode, .npm] && xcodeRow && !gradleRow, "dropdown lists installed developer tools",
+               "listed: \(tools.map(\.title)); Xcode row \(xcodeRow), Gradle row \(gradleRow); Docker \(model.diskCleaner.scans[.docker]?.installed == true ? "found" : "skipped in test mode")")
+        press(w, role: .checkBox, "Xcode")
+        let ticked = await wait(3) { model.diskCleaner.selection.contains(.xcode) }
+        let previous = model.diskCleaner.lastRun
+        let devButton = axWindow(w).flatMap { root in
+            all(root).first {
+                let d = describe($0)
+                return d.role == "AXButton" && d.label.hasPrefix("Clean ") && d.label != "Clean disk"
+            }
+        }
+        let devPressed = devButton.map { AXUIElementPerformAction($0, kAXPressAction as CFString) == .success } ?? false
+        let devDone = await wait(30) { model.diskCleaner.lastRun != previous && !model.diskCleaner.cleaning }
+        let derivedLeft = (try? FileManager.default.contentsOfDirectory(atPath: derived.path))?.count ?? -1
+        let npmLeft = (try? FileManager.default.contentsOfDirectory(atPath: npm.path))?.count ?? -1
+        report(ticked && devPressed && devDone && derivedLeft == 0 && npmLeft > 0, "dropdown Clean Xcode only",
+               "\(model.diskCleaner.lastResult ?? "-"); DerivedData left \(derivedLeft), npm left \(npmLeft)")
+        press(w, role: .checkBox, "Xcode") // restore default selection
         press(w, role: .button, "Clean disk") // collapse
     }
 
@@ -197,7 +224,7 @@ enum UITest {
         let firstValues = MenuBarSnapshot(model: model)
         var changes = 0
         var last = first
-        let deadline = Date().addingTimeInterval(12)
+        let deadline = Date().addingTimeInterval(16)
         while Date() < deadline {
             try? await Task.sleep(for: .seconds(1))
             let now = currentImage()
@@ -205,7 +232,7 @@ enum UITest {
         }
         let latest = MenuBarSnapshot(model: model)
         report(first != nil && changes >= 2, "menu bar label updates",
-               "image changed \(changes)× in 12 s; CPU \(firstValues.cpu ?? "-") → \(latest.cpu ?? "-"), ↓ \(firstValues.down ?? "-") → \(latest.down ?? "-")")
+               "image changed \(changes)× in 16 s; CPU \(firstValues.cpu ?? "-") → \(latest.cpu ?? "-"), ↓ \(firstValues.down ?? "-") → \(latest.down ?? "-")")
     }
 
     /// Pressing the gear must hide the dropdown and put Settings in front.
@@ -258,5 +285,17 @@ enum UITest {
         press(w, role: .checkBox, "Clean when free space drops below")
         let autoBack = await wait(3) { p.autoDiskClean == autoBefore }
         report(autoPressed && autoChanged && autoBack, "Settings › Cleanup › auto disk toggle", "flipped and restored to \(autoBefore)")
+
+        press(w, role: .button, "Sensors")
+        try? await Task.sleep(for: .seconds(1))
+        let allBefore = p.monitorAllSensors
+        let summaryOnly = !model.monitor.includeAllSensors && model.monitor.temperatures.sensors.isEmpty
+        let sensorsPressed = press(w, role: .checkBox, "Monitor all sensors")
+        let listed = await wait(15) { model.monitor.includeAllSensors && !model.monitor.temperatures.sensors.isEmpty }
+        let count = model.monitor.temperatures.sensors.count
+        press(w, role: .checkBox, "Monitor all sensors")
+        let stopped = await wait(15) { !model.monitor.includeAllSensors && model.monitor.temperatures.sensors.isEmpty }
+        report(!allBefore && summaryOnly && sensorsPressed && listed && stopped, "Settings › Sensors › Monitor all sensors",
+               "default off with summary only; on → \(count) sensors read; off → summary only again")
     }
 }

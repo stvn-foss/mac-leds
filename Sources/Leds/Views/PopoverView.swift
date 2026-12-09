@@ -313,34 +313,17 @@ struct DiskCleanupPanel: View {
     var compact: Bool
 
     var body: some View {
-        @Bindable var cleaner = model.diskCleaner
+        let cleaner = model.diskCleaner
+        let tools = cleaner.installedDeveloperTools
         VStack(alignment: .leading, spacing: compact ? 3 : 6) {
-            ForEach(CleanupCategory.allCases) { category in
-                let scan = cleaner.scans[category]
-                Toggle(isOn: Binding(
-                    get: { cleaner.selection.contains(category) },
-                    set: { on in
-                        if on { cleaner.selection.insert(category) } else { cleaner.selection.remove(category) }
-                    }
-                )) {
-                    HStack {
-                        Image(systemName: category.symbol).frame(width: 16).foregroundStyle(.secondary)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(category.title)
-                            if !compact {
-                                Text(category.detail).font(.system(size: 10)).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                        Text(sizeText(scan, category: category))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                    .font(.system(size: compact ? 10.5 : 11))
-                }
-                .toggleStyle(.checkbox)
-                .controlSize(compact ? .small : .regular)
-                .accessibilityLabel(category.title)
+            ForEach(CleanupCategory.general) { row($0) }
+            if !tools.isEmpty {
+                Text("Developer tools")
+                    .font(.system(size: compact ? 9.5 : 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
+                    .padding(.top, compact ? 3 : 6)
+                ForEach(tools) { row($0) }
             }
             HStack {
                 if let result = cleaner.lastResult {
@@ -361,11 +344,45 @@ struct DiskCleanupPanel: View {
         .padding(.top, 2)
     }
 
+    private func row(_ category: CleanupCategory) -> some View {
+        @Bindable var cleaner = model.diskCleaner
+        let scan = cleaner.scans[category]
+        return Toggle(isOn: Binding(
+            get: { cleaner.selection.contains(category) },
+            set: { on in
+                if on { cleaner.selection.insert(category) } else { cleaner.selection.remove(category) }
+            }
+        )) {
+            HStack {
+                Image(systemName: category.symbol).frame(width: 16).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(category.title)
+                    if !compact {
+                        Text(category.detail).font(.system(size: 10)).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Text(sizeText(scan, category: category))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            .font(.system(size: compact ? 10.5 : 11))
+        }
+        .toggleStyle(.checkbox)
+        .controlSize(compact ? .small : .regular)
+        .help(category.detail)
+        .accessibilityLabel(category.title)
+    }
+
     private func sizeText(_ scan: CategoryScan?, category: CleanupCategory) -> String {
         if model.diskCleaner.scanning && scan == nil { return "Scanning…" }
         guard let scan else { return "—" }
         if !scan.readable && scan.bytes == 0 {
-            return category == .trash ? "via Finder" : "No access"
+            switch category {
+            case .trash: return "via Finder"
+            case .docker: return "Not running"
+            default: return "No access"
+            }
         }
         return Format.file(scan.bytes)
     }
