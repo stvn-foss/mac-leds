@@ -35,12 +35,13 @@ Fan control and automatic RAM cleanup need root. Settings → General → **Inst
 - `/Library/PrivilegedHelperTools/com.leds.helper` (the bundled `LedsHelper`)
 - `/Library/LaunchDaemons/com.leds.helper.plist`
 
-The daemon listens on `/var/run/com.leds.helper.sock` (mode `0600`, owned by the installing user), checks the peer UID per connection, and accepts only `PING`, `FAN_SET <id> <rpm>`, `FAN_AUTO <id>`, `FAN_AUTO_ALL`, `PURGE`. RPM is clamped to the firmware min/max.
+The daemon listens on `/var/run/com.leds.helper.sock` (mode `0600`, owned by the installing user), checks the peer UID per connection, and accepts only `PING`, `FAN_SET <id> <rpm>`, `FAN_AUTO <id>`, `FAN_AUTO_ALL`, `PURGE`. RPM is clamped to the firmware min/max; a fan whose min/max cannot be read is refused.
 
 Fan safety:
 
 - Choosing **Auto**, quitting Leds, or uninstalling the helper returns fans to firmware control.
 - If Leds stops checking in for 45 s while a manual mode is active (crash, force quit), the daemon restores automatic control.
+- If the daemon itself restarts while fans it forced are still forced, it rearms that watchdog from a marker next to its socket.
 
 Without the helper, **Free up RAM** still works from the dropdown via a one-off admin prompt; fan modes and automatic RAM cleanup stay disabled.
 

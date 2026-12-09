@@ -298,13 +298,12 @@ func runCoreCoverageChecks() {
         try? k.smc().setFan(0, rpm: 9000, timeout: 1, retryDelay: 0)
         return k.writes == ["Ftst=1", "F0Md=1", "F0Tg=\(fltBytes(6000).map(String.init).joined(separator: ","))"]
     }
-    check("setFan without limits or override uses the requested rpm") {
+    check("setFan refuses without readable limits and writes nothing") {
         let k = twoFanKernel(override: false)
         k.remove("F0Mn")
         k.remove("F0Mx")
-        let smc = k.smc()
-        try? smc.setFan(0, rpm: 1234, timeout: 1, retryDelay: 0)
-        return k.writes.first == "F0Md=1" && smc.readDouble("F0Tg") == 1234
+        let threw = (try? k.smc().setFan(0, rpm: 0, timeout: 1, retryDelay: 0)) == nil
+        return threw && k.writes.isEmpty
     }
     check("setFan clamps up to the firmware minimum") {
         let k = twoFanKernel()

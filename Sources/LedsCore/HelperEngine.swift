@@ -21,15 +21,26 @@ public final class HelperEngine: @unchecked Sendable {
     private let log: (String) -> Void
     private let lock = NSLock()
     private var lastContact: Date
-    private var forcedByUs = false
+    private let persistForced: (Bool) -> Void
+    /// Persisted through `persistForced` so a restarted daemon still knows
+    /// the fans it left forced and the watchdog can hand them back.
+    private var forcedByUs: Bool {
+        didSet { if forcedByUs != oldValue { persistForced(forcedByUs) } }
+    }
 
     /// - Parameter purge: runs `/usr/sbin/purge` and returns its exit status.
     /// - Parameter log: receives a line when the watchdog restores fan control.
+    /// - Parameter forcedAtStart: a previous daemon instance exited while fans
+    ///   it forced were still forced; the watchdog clock starts at `now`.
+    /// - Parameter persistForced: records each change of the forced state.
     public init(
         hardware: FanHardware, now: Date = Date(), log: @escaping (String) -> Void = { _ in },
+        forcedAtStart: Bool = false, persistForced: @escaping (Bool) -> Void = { _ in },
         purge: @escaping () throws -> Int32
     ) {
         self.hardware = hardware
+        self.forcedByUs = forcedAtStart
+        self.persistForced = persistForced
         self.log = log
         self.purge = purge
         self.lastContact = now

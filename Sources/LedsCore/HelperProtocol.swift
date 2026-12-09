@@ -43,13 +43,16 @@ public enum HelperCommand: Equatable, Sendable {
 public enum HelperConstants {
     public static let label = "com.leds.helper"
     /// Bumped whenever the daemon's behavior changes so the app can offer a reinstall.
-    public static let version = 2
+    public static let version = 3
     public static let defaultSocketPath = "/var/run/com.leds.helper.sock"
     /// `LEDS_HELPER_SOCKET` exists only for testing the daemon unprivileged;
     /// launchd starts the real daemon with an empty environment.
     public static var socketPath: String {
         ProcessInfo.processInfo.environment["LEDS_HELPER_SOCKET"] ?? defaultSocketPath
     }
+    /// Exists while fans forced by the daemon are still forced. Under
+    /// /var/run, so a reboot (which also resets the SMC) clears it.
+    public static var forcedMarkerPath: String { socketPath + ".forced" }
     public static let installedBinary = "/Library/PrivilegedHelperTools/com.leds.helper"
     public static let launchdPlist = "/Library/LaunchDaemons/com.leds.helper.plist"
     /// Manual fan modes revert to firmware control when the app stops

@@ -67,15 +67,19 @@ extension SMC {
     /// hands over. Allow comfortably more than that.
     public static let fanUnlockTimeout: TimeInterval = 20
 
-    /// Forces a fan to a fixed RPM, clamped to the firmware min/max. Root only.
+    /// Forces a fan to a fixed RPM, clamped to the firmware min/max; refuses
+    /// when those limits cannot be read. Root only.
     public func setFan(_ id: Int, rpm: Double) throws {
         try setFan(id, rpm: rpm, timeout: Self.fanUnlockTimeout, retryDelay: 200_000)
     }
 
     func setFan(_ id: Int, rpm: Double, timeout: TimeInterval, retryDelay: useconds_t) throws {
         guard id >= 0, id < fanCount() else { throw FanError.noSuchFan(id) }
-        let lo = readDouble("F\(id)Mn") ?? 0
-        let hi = readDouble("F\(id)Mx") ?? rpm
+        // Fail closed: without readable firmware limits the requested rpm
+        // could be anything the protocol allows, down to 0 (fan stopped).
+        guard let lo = readDouble("F\(id)Mn"), let hi = readDouble("F\(id)Mx"), lo > 0, hi > lo else {
+            throw FanError.writeRejected("unreadable min/max for fan \(id)")
+        }
         let clamped = max(lo, min(hi, rpm))
         guard let mode = modeKey(id) else { throw FanError.writeRejected("no mode key for fan \(id)") }
 

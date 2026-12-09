@@ -42,7 +42,19 @@ final class Daemon {
         // LEDS_SMC_SERVICE, like LEDS_HELPER_SOCKET, exists only for unprivileged
         // testing; launchd starts the real daemon with an empty environment.
         let service = ProcessInfo.processInfo.environment["LEDS_SMC_SERVICE"] ?? "AppleSMC"
-        self.engine = HelperEngine(hardware: try SMC(serviceName: service), log: log) {
+        let marker = HelperConstants.forcedMarkerPath
+        let forcedAtStart = FileManager.default.fileExists(atPath: marker)
+        if forcedAtStart { log("previous instance left fans forced; watchdog armed") }
+        self.engine = HelperEngine(
+            hardware: try SMC(serviceName: service), log: log, forcedAtStart: forcedAtStart,
+            persistForced: { forced in
+                if forced {
+                    FileManager.default.createFile(atPath: marker, contents: nil, attributes: [.posixPermissions: 0o600])
+                } else {
+                    unlink(marker)
+                }
+            }
+        ) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/sbin/purge")
             try p.run()

@@ -226,6 +226,25 @@ check("engine: shutdown restores auto only if we forced fans") {
     return untouched && hw.calls.last == "autoAll"
 }
 
+check("engine: forced state is persisted on each change") {
+    let hw = FakeFans()
+    var persisted: [Bool] = []
+    let engine = HelperEngine(hardware: hw, now: t0, persistForced: { persisted.append($0) }) { 0 }
+    _ = engine.execute(.fanSet(id: 0, rpm: 5000), now: t0)
+    _ = engine.execute(.fanSet(id: 1, rpm: 5000), now: t0)
+    _ = engine.execute(.fanAutoAll, now: t0)
+    return persisted == [true, false]
+}
+
+check("engine: restart with fans left forced arms the watchdog") {
+    let hw = FakeFans()
+    hw.state[0].isManual = true
+    let engine = HelperEngine(hardware: hw, now: t0, forcedAtStart: true) { 0 }
+    let early = engine.watchdogTick(now: t0.addingTimeInterval(10))
+    let late = engine.watchdogTick(now: t0.addingTimeInterval(HelperConstants.watchdogSeconds + 1))
+    return !early && late && !hw.state[0].isManual
+}
+
 check("engine: PURGE maps exit status to OK / ERR") {
     let ok = HelperEngine(hardware: FakeFans(), now: t0) { 0 }.execute(.purge, now: t0)
     let bad = HelperEngine(hardware: FakeFans(), now: t0) { 3 }.execute(.purge, now: t0)
