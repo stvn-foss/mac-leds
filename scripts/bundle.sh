@@ -40,7 +40,36 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Ad-hoc signature: required on Apple Silicon and for SMAppService login items.
-codesign --force --sign - "$APP/Contents/MacOS/LedsHelper"
-codesign --force --sign - "$APP"
+# SIGN_ID unset: ad-hoc signature (local use; still required on Apple Silicon and for SMAppService).
+# SIGN_ID="Developer ID Application: Name (TEAMID)": Hardened Runtime + secure timestamp.
+# NOTARY_PROFILE=<notarytool keychain profile>: also notarize and staple (needs SIGN_ID).
+SIGN_ID="${SIGN_ID:--}"
+NOTARY_PROFILE="${NOTARY_PROFILE:-}"
+ENTITLEMENTS="$ROOT/Resources/Leds.entitlements"
+
+if [ "$SIGN_ID" = "-" ]; then
+    [ -n "$NOTARY_PROFILE" ] && { echo "NOTARY_PROFILE needs SIGN_ID (a Developer ID identity)" >&2; exit 1; }
+    codesign --force --sign - -i stvn.foss.leds.helper "$APP/Contents/MacOS/LedsHelper"
+    codesign --force --sign - --entitlements "$ENTITLEMENTS" "$APP"
+else
+    # Inside-out, no --deep: the helper keeps its own identifier.
+    codesign --force --options runtime --timestamp --sign "$SIGN_ID" \
+        -i stvn.foss.leds.helper "$APP/Contents/MacOS/LedsHelper"
+    codesign --force --options runtime --timestamp --sign "$SIGN_ID" \
+        --entitlements "$ENTITLEMENTS" "$APP"
+fi
+codesign --verify --strict --deep "$APP"
+
+if [ -n "$NOTARY_PROFILE" ]; then
+    ZIP="$ROOT/dist/Leds-$VERSION.zip"
+    rm -f "$ZIP"
+    ditto -c -k --keepParent "$APP" "$ZIP"
+    xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun stapler staple "$APP"
+    # Re-zip so the shipped archive carries the stapled ticket (works offline).
+    rm -f "$ZIP"
+    ditto -c -k --keepParent "$APP" "$ZIP"
+    spctl --assess --type exec -vv "$APP"
+    echo "Notarized $ZIP"
+fi
 echo "Built $APP"

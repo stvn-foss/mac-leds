@@ -22,7 +22,21 @@ macOS menu bar monitor for CPU, memory, disk, network and temperature sensors, w
 ./scripts/bundle.sh
 ```
 
-Produces `dist/Leds.app` (ad-hoc signed). Copy it to `/Applications` before enabling "Launch at login".
+Produces `dist/Leds.app` (ad-hoc signed).
+
+### Developer ID signing and notarization
+
+Gatekeeper-clean build for distribution. One-time setup: a Developer ID Application certificate in the login keychain, then store notary credentials:
+
+```bash
+xcrun notarytool store-credentials leds-notary --apple-id <apple-id> --team-id C9MWYPX772 --password <app-specific-password>
+```
+
+```bash
+SIGN_ID="Developer ID Application: SUPREMETECH COMPANY LIMITED (C9MWYPX772)" NOTARY_PROFILE=leds-notary VERSION=1.0.0 ./scripts/bundle.sh
+```
+
+Signs with Hardened Runtime, notarizes, staples, and writes `dist/Leds-<version>.zip`. Omit `NOTARY_PROFILE` to sign only. Verify with `spctl -a -vvv -t exec dist/Leds.app` (`source=Notarized Developer ID`). On rejection: `xcrun notarytool log <submission-id> --keychain-profile leds-notary`. Copy it to `/Applications` before enabling "Launch at login".
 
 ```bash
 open dist/Leds.app
