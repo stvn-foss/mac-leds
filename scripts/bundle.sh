@@ -34,7 +34,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSHumanReadableCopyright</key><string>Copyright © 2026 STVN FOSS</string>
+    <key>NSHumanReadableCopyright</key><string>Copyright © 2026 SupremeTech</string>
     <key>NSAppleEventsUsageDescription</key><string>Leds asks Finder to empty the Trash when you include it in a disk cleanup.</string>
 </dict>
 </plist>
