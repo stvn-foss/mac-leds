@@ -18,29 +18,75 @@ macOS menu bar monitor for CPU, memory, disk, network and temperature sensors, w
 
 ## Build
 
+### Local build (ad-hoc signed)
+
 ```bash
 ./scripts/bundle.sh
 ```
 
-Produces `dist/Leds.app` (ad-hoc signed).
-
-### Developer ID signing and notarization
-
-Gatekeeper-clean build for distribution. One-time setup: a Developer ID Application certificate in the login keychain, then store notary credentials:
-
-```bash
-xcrun notarytool store-credentials leds-notary --apple-id <apple-id> --team-id C9MWYPX772 --password <app-specific-password>
-```
-
-```bash
-SIGN_ID="Developer ID Application: SUPREMETECH COMPANY LIMITED (C9MWYPX772)" NOTARY_PROFILE=leds-notary VERSION=1.0.0 ./scripts/bundle.sh
-```
-
-Signs with Hardened Runtime, notarizes, staples, and writes `dist/Leds-<version>.zip`. Omit `NOTARY_PROFILE` to sign only. Verify with `spctl -a -vvv -t exec dist/Leds.app` (`source=Notarized Developer ID`). On rejection: `xcrun notarytool log <submission-id> --keychain-profile leds-notary`. Copy it to `/Applications` before enabling "Launch at login".
+Produces `dist/Leds.app`. Runs on the machine that built it; Gatekeeper blocks it on other Macs. Copy it to `/Applications` before enabling "Launch at login".
 
 ```bash
 open dist/Leds.app
 ```
+
+### Signed and notarized build (distribution)
+
+Signs with Developer ID, notarizes with Apple and staples the ticket, so the app opens on any Mac without a Gatekeeper warning. Not for the Mac App Store: Leds is unsandboxed by design (SMC writes, root helper).
+
+#### Prerequisites
+
+- Membership of the Apple Developer team `C9MWYPX772`.
+- **Developer ID Application** certificate with its private key in the login keychain. Only the team's Account Holder can create one (Xcode → Settings → Accounts → Manage Certificates → + → Developer ID Application). Others import the `.p12` exported by whoever holds it. Check:
+  ```bash
+  security find-identity -v -p codesigning | grep "Developer ID Application"
+  ```
+- An app-specific password for your Apple ID (account.apple.com → Sign-In and Security → App-Specific Passwords).
+- No App ID or provisioning profile is needed: Leds uses no profile-gated entitlement. The App ID `stvn.foss.leds` is registered only to reserve the identifier.
+
+#### Steps
+
+1. Store notary credentials in the keychain (once per machine):
+   ```bash
+   xcrun notarytool store-credentials leds-notary --apple-id <apple-id> --team-id C9MWYPX772 --password <app-specific-password>
+   ```
+2. Build, sign, notarize and staple:
+   ```bash
+   SIGN_ID="Developer ID Application: SUPREMETECH COMPANY LIMITED (C9MWYPX772)" NOTARY_PROFILE=leds-notary VERSION=1.0.0 ./scripts/bundle.sh
+   ```
+   Notarization usually takes 1–5 minutes. Output: `dist/Leds.app` and `dist/Leds-<version>.zip`, the file to distribute.
+
+| Variable | Effect |
+|---|---|
+| `SIGN_ID` | Unset: ad-hoc. Set: Developer ID signature with Hardened Runtime and secure timestamp |
+| `NOTARY_PROFILE` | Set: notarize, staple, re-zip. Requires `SIGN_ID` |
+| `VERSION` | `CFBundleShortVersionString` / `CFBundleVersion` and the zip name. Default `1.0.0` |
+| `CONFIG` | Swift build configuration. Default `release` |
+
+The script signs inside-out without `--deep`: `LedsHelper` first as `stvn.foss.leds.helper`, then the app with [Resources/Leds.entitlements](Resources/Leds.entitlements) (Apple Events, so Hardened Runtime still lets Leds ask Finder to empty the Trash).
+
+#### Verify
+
+```bash
+spctl -a -vvv -t exec dist/Leds.app
+```
+
+Expect `accepted` and `source=Notarized Developer ID`. Also:
+
+```bash
+xcrun stapler validate dist/Leds.app
+```
+
+#### Troubleshoot
+
+| Symptom | Fix |
+|---|---|
+| `no identity found` / `ambiguous` from codesign | `SIGN_ID` must match `security find-identity` output exactly, or pass the SHA-1 hash |
+| Keychain prompt for every signature | Click **Always Allow**, or run `security unlock-keychain` first on a headless machine |
+| Notarization `Invalid` | `xcrun notarytool log <submission-id> --keychain-profile leds-notary` lists the failing binaries |
+| `HTTP 401` from notarytool | App-specific password revoked or wrong team ID; rerun step 1 |
+| `spctl` says `rejected` after notarizing | Ticket not stapled or app modified after signing; rebuild with the script, do not edit the bundle afterwards |
+| Trash cleanup fails only in signed builds | Entitlements not applied; `codesign -d --entitlements - dist/Leds.app` must show `com.apple.security.automation.apple-events` |
 
 ## Privileged helper
 
