@@ -129,7 +129,10 @@ func runHelperDaemonChecks() {
     check("helper: daemon rejects an empty request") { socketRequest(path, nil) == "ERR bad command" }
     check("helper: daemon reports fan writes it cannot make") {
         // Unprivileged SMC writes are refused, so the engine answers ERR.
-        socketRequest(path, "FAN_AUTO_ALL\n")?.hasPrefix(getuid() == 0 ? "OK" : "ERR") ?? false
+        // With every fan in auto and no `Ftst` override (M1) there is
+        // nothing to write, and the answer is OK.
+        let writes = (try? SMC()).map { smc in (try? smc.read("Ftst")) != nil || smc.fans().contains { $0.isManual } } ?? false
+        return socketRequest(path, "FAN_AUTO_ALL\n")?.hasPrefix(getuid() == 0 || !writes ? "OK" : "ERR") ?? false
     }
     check("helper: daemon runs purge and reports its exit status") {
         // Unprivileged, /usr/sbin/purge refuses and exits non-zero.
