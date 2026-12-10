@@ -1,12 +1,12 @@
 import SwiftUI
 
 /// Name, author, copyright and repository link. Values come from the bundle
-/// when running as Leds.app; `swift run` has no Info.plist, so fall back.
+/// when running as Mac Leds.app; `swift run` has no Info.plist, so fall back.
 struct AboutTab: View {
     static let author = "SupremeTech"
     static let repository = URL(string: "https://github.com/stvn-foss/mac-leds")!
 
-    private var name: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Leds" }
+    private var name: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Mac Leds" }
     private var version: String? { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String }
     private var copyright: String {
         Bundle.main.object(forInfoDictionaryKey: "NSHumanReadableCopyright") as? String ?? "Copyright © 2026 \(Self.author)"

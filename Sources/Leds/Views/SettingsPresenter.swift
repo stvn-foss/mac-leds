@@ -8,7 +8,7 @@ import SwiftUI
 /// the window behind whatever app was frontmost.
 @MainActor
 enum SettingsPresenter {
-    static let windowTitle = "Leds Settings"
+    static let windowTitle = "Mac Leds Settings"
     static let windowID = "settings"
 
     /// The window hosting the dropdown, recorded by `HostWindowReader`.

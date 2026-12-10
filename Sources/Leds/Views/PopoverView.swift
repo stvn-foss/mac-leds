@@ -28,7 +28,7 @@ struct PopoverView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Text("Leds").font(.system(size: 12, weight: .bold))
+            Text("Mac Leds").font(.system(size: 12, weight: .bold))
             Text(Host.current().localizedName ?? "").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
             Spacer()
             Button {
@@ -43,8 +43,8 @@ struct PopoverView: View {
             } label: {
                 Image(systemName: "power")
             }
-            .help("Quit Leds")
-            .accessibilityLabel("Quit Leds")
+            .help("Quit Mac Leds")
+            .accessibilityLabel("Quit Mac Leds")
         }
         .buttonStyle(.borderless)
         .font(.system(size: 12))

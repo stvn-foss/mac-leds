@@ -1,4 +1,4 @@
-# Leds
+# Mac Leds
 
 macOS menu bar monitor for CPU, memory, disk, network and temperature sensors, with quick actions for fan boost, RAM cleanup and disk cleanup.
 
@@ -24,10 +24,10 @@ macOS menu bar monitor for CPU, memory, disk, network and temperature sensors, w
 ./scripts/bundle.sh
 ```
 
-Produces `dist/Leds.app`. Runs on the machine that built it; Gatekeeper blocks it on other Macs. Copy it to `/Applications` before enabling "Launch at login".
+Produces `dist/Mac Leds.app`. Runs on the machine that built it; Gatekeeper blocks it on other Macs. Copy it to `/Applications` before enabling "Launch at login".
 
 ```bash
-open dist/Leds.app
+open "dist/Mac Leds.app"
 ```
 
 ### Signed and notarized build (distribution)
@@ -54,7 +54,7 @@ Signs with Developer ID, notarizes with Apple and staples the ticket, so the app
    ```bash
    SIGN_ID="Developer ID Application: SUPREMETECH COMPANY LIMITED (C9MWYPX772)" NOTARY_PROFILE=leds-notary VERSION=1.0.0 ./scripts/bundle.sh
    ```
-   Notarization usually takes 1–5 minutes. Output: `dist/Leds.app` and `dist/Leds-<version>.zip`, the file to distribute.
+   Notarization usually takes 1–5 minutes. Output: `dist/Mac Leds.app` and `dist/Mac-Leds-<version>.zip`, the file to distribute.
 
 | Variable | Effect |
 |---|---|
@@ -68,13 +68,13 @@ The script signs inside-out without `--deep`: `LedsHelper` first as `stvn.foss.l
 #### Verify
 
 ```bash
-spctl -a -vvv -t exec dist/Leds.app
+spctl -a -vvv -t exec "dist/Mac Leds.app"
 ```
 
 Expect `accepted` and `source=Notarized Developer ID`. Also:
 
 ```bash
-xcrun stapler validate dist/Leds.app
+xcrun stapler validate "dist/Mac Leds.app"
 ```
 
 #### Troubleshoot
@@ -86,7 +86,7 @@ xcrun stapler validate dist/Leds.app
 | Notarization `Invalid` | `xcrun notarytool log <submission-id> --keychain-profile leds-notary` lists the failing binaries |
 | `HTTP 401` from notarytool | App-specific password revoked or wrong team ID; rerun step 1 |
 | `spctl` says `rejected` after notarizing | Ticket not stapled or app modified after signing; rebuild with the script, do not edit the bundle afterwards |
-| Trash cleanup fails only in signed builds | Entitlements not applied; `codesign -d --entitlements - dist/Leds.app` must show `com.apple.security.automation.apple-events` |
+| Trash cleanup fails only in signed builds | Entitlements not applied; `codesign -d --entitlements - "dist/Mac Leds.app"` must show `com.apple.security.automation.apple-events` |
 
 ## Privileged helper
 
@@ -131,13 +131,13 @@ swift run LedsChecks
 End-to-end self-test of the app's own action paths (needs the helper installed; quit the running Leds first). It runs fan Boost/Max/Auto against the real fans, Free up RAM, automatic RAM cleanup, automatic disk cleanup against a scratch folder, and launch-at-login register/restore, then puts your settings back:
 
 ```bash
-mkdir -p /tmp/leds-scratch/Library/Caches/demo && head -c 100000 /dev/zero > /tmp/leds-scratch/Library/Caches/demo/blob && LEDS_CLEANUP_ROOT=/tmp/leds-scratch dist/Leds.app/Contents/MacOS/Leds --selftest
+mkdir -p /tmp/leds-scratch/Library/Caches/demo && head -c 100000 /dev/zero > /tmp/leds-scratch/Library/Caches/demo/blob && LEDS_CLEANUP_ROOT=/tmp/leds-scratch "dist/Mac Leds.app/Contents/MacOS/Leds" --selftest
 ```
 
 UI interaction test: shows the real dropdown and Settings views and presses their controls through the app's own accessibility tree (the interface VoiceOver uses): fan Auto/Boost/Max, Free up RAM, Clean disk with a category unticked, the Settings tab bar, and the Disk usage, Launch at login and auto-disk toggles. It restores every setting it flips:
 
 ```bash
-LEDS_CLEANUP_ROOT=/tmp/leds-scratch dist/Leds.app/Contents/MacOS/Leds --uitest
+LEDS_CLEANUP_ROOT=/tmp/leds-scratch dist/Mac Leds.app/Contents/MacOS/Leds --uitest
 ```
 
 `scripts/uitest.sh` seeds a scratch cleanup folder and runs `--uitest safe`, which also visits every Settings tab, the fan and custom-speed controls without the helper, and the automatic memory and per-category disk toggles. Safe mode skips the launch-at-login toggle, and Free up RAM when the helper is absent (admin prompt). With the helper installed, the fan steps still force Boost/Max on the real fans before restoring Auto.

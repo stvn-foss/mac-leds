@@ -406,7 +406,7 @@ enum UITest {
     /// The dropdown's Quit button ends the run.
     private static func quitButton(_ dropdown: NSWindow) {
         dropdown.orderFrontRegardless()
-        if !press(dropdown, role: .button, "Quit Leds") { NSApp.terminate(nil) }
+        if !press(dropdown, role: .button, "Quit Mac Leds") { NSApp.terminate(nil) }
     }
 
     /// Points the app at a missing helper socket and checks the states a Mac

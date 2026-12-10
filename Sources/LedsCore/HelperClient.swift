@@ -167,7 +167,7 @@ public final class HelperManager {
             /usr/bin/install -m 644 -o root -g wheel \(shellQuote(plistURL.path)) \(HelperConstants.launchdPlist) && \
             /bin/launchctl bootstrap system \(HelperConstants.launchdPlist)
             """
-            try await AdminShell.run(script, prompt: "Leds needs to install a helper to control fans and free memory.")
+            try await AdminShell.run(script, prompt: "Mac Leds needs to install a helper to control fans and free memory.")
             try? FileManager.default.removeItem(at: plistURL)
             lastError = nil
             await waitForHelper()
@@ -202,7 +202,7 @@ public final class HelperManager {
         /bin/rm -f \(HelperConstants.launchdPlist) \(HelperConstants.installedBinary) \(HelperConstants.defaultSocketPath)
         """
         do {
-            try await AdminShell.run(script, prompt: "Leds will remove its helper.")
+            try await AdminShell.run(script, prompt: "Mac Leds will remove its helper.")
             lastError = nil
         } catch {
             lastError = error.localizedDescription

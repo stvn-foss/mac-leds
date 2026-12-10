@@ -41,7 +41,7 @@ struct LedsApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("Leds Settings", id: "settings") {
+        Window("Mac Leds Settings", id: "settings") {
             SettingsView()
                 .environment(delegate.model)
         }

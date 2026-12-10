@@ -1,11 +1,11 @@
 #!/bin/bash
-# Builds Leds.app (release) into ./dist. Works with Command Line Tools only.
+# Builds Mac Leds.app (release) into ./dist. Works with Command Line Tools only.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CONFIG="${CONFIG:-release}"
 VERSION="${VERSION:-1.0.0}"
-APP="$ROOT/dist/Leds.app"
+APP="$ROOT/dist/Mac Leds.app"
 
 cd "$ROOT"
 swift build -c "$CONFIG" --product Leds
@@ -24,8 +24,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>stvn.foss.leds</string>
-    <key>CFBundleName</key><string>Leds</string>
-    <key>CFBundleDisplayName</key><string>Leds</string>
+    <key>CFBundleName</key><string>Mac Leds</string>
+    <key>CFBundleDisplayName</key><string>Mac Leds</string>
     <key>CFBundleExecutable</key><string>Leds</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
@@ -35,7 +35,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSHumanReadableCopyright</key><string>Copyright © 2026 SupremeTech</string>
-    <key>NSAppleEventsUsageDescription</key><string>Leds asks Finder to empty the Trash when you include it in a disk cleanup.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Mac Leds asks Finder to empty the Trash when you include it in a disk cleanup.</string>
 </dict>
 </plist>
 PLIST
@@ -61,7 +61,7 @@ fi
 codesign --verify --strict --deep "$APP"
 
 if [ -n "$NOTARY_PROFILE" ]; then
-    ZIP="$ROOT/dist/Leds-$VERSION.zip"
+    ZIP="$ROOT/dist/Mac-Leds-$VERSION.zip"
     rm -f "$ZIP"
     ditto -c -k --keepParent "$APP" "$ZIP"
     xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait

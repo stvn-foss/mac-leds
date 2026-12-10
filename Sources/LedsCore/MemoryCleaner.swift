@@ -31,7 +31,7 @@ public final class MemoryCleaner {
             if helper.isReady {
                 _ = try await helper.send(.purge, timeout: 60)
             } else if interactive {
-                try await AdminShell.run("/usr/sbin/purge", prompt: "Leds needs administrator rights to free memory.")
+                try await AdminShell.run("/usr/sbin/purge", prompt: "Mac Leds needs administrator rights to free memory.")
             } else {
                 return false
             }
