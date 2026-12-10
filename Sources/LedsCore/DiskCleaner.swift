@@ -153,24 +153,29 @@ public enum DockerCLI {
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
+        let exited = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in exited.signal() }
         do { try p.run() } catch { return nil }
         // Drain stdout while the process runs: prune lists every deleted
         // layer and would block once the 64 KB pipe buffer fills.
         let collected = OutputBox()
         let drained = DispatchSemaphore(value: 0)
-        let reader = Thread {
+        DispatchQueue.global(qos: .utility).async {
             collected.data = out.fileHandleForReading.readDataToEndOfFile()
             drained.signal()
         }
-        reader.start()
-        let deadline = Date().addingTimeInterval(SystemHooks.dockerTimeout)
-        while p.isRunning, Date() < deadline { usleep(50_000) }
-        if p.isRunning { p.terminate(); p.waitUntilExit(); return nil }
-        drained.wait()
+        guard exited.wait(timeout: .now() + SystemHooks.dockerTimeout) == .success else {
+            p.terminate()
+            _ = exited.wait(timeout: .now() + 5)
+            return nil
+        }
+        // EOF arrives once the CLI and any child holding stdout have exited.
+        guard drained.wait(timeout: .now() + 5) == .success else { return nil }
         return p.terminationStatus == 0 ? String(decoding: collected.data, as: UTF8.self) : nil
     }
 }
 
+/// Written once by the drain task, read after its semaphore signals.
 private final class OutputBox: @unchecked Sendable {
-    public var data = Data()
+    var data = Data()
 }

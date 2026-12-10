@@ -21,13 +21,7 @@ public enum HelperSocket {
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        let path = Array(HelperConstants.socketPath.utf8)
-        withUnsafeMutableBytes(of: &addr.sun_path) { buf in
-            for (i, b) in path.enumerated() { buf[i] = b }
-            buf[path.count] = 0
-        }
+        guard var addr = address(HelperConstants.socketPath) else { throw HelperError.io("socket path too long") }
         let connected = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
@@ -51,6 +45,20 @@ public enum HelperSocket {
 
 
 extension HelperSocket {
+    /// A Unix socket address for `path`; nil when the path does not fit
+    /// `sun_path` (104 bytes on macOS) with its terminating NUL.
+    public static func address(_ path: String) -> sockaddr_un? {
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        guard bytes.count < MemoryLayout.size(ofValue: addr.sun_path) else { return nil }
+        withUnsafeMutableBytes(of: &addr.sun_path) { buf in
+            for (i, b) in bytes.enumerated() { buf[i] = b }
+            buf[bytes.count] = 0
+        }
+        return addr
+    }
+
     /// Reads one newline-terminated line. A stream socket may deliver a
     /// line in several pieces, so one `read` is not enough. Returns nil on
     /// error, timeout, EOF before any byte, invalid UTF-8, or a line longer
@@ -136,6 +144,9 @@ public final class HelperManager {
                 "ProgramArguments": [HelperConstants.installedBinary, "daemon", "--uid", String(getuid())],
                 "RunAtLoad": true,
                 "KeepAlive": true,
+                // A daemon that exits at startup (no SMC, bad socket) is not
+                // respawned in a tight loop that floods its log.
+                "ThrottleInterval": 30,
                 "StandardErrorPath": "/var/log/\(HelperConstants.label).log",
             ]
             let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
@@ -151,12 +162,27 @@ public final class HelperManager {
             try await AdminShell.run(script, prompt: "Leds needs to install a helper to control fans and free memory.")
             try? FileManager.default.removeItem(at: plistURL)
             lastError = nil
-            try await Task.sleep(for: .milliseconds(600))
-            refresh()
+            await waitForHelper()
         } catch {
             lastError = error.localizedDescription
             refresh()
         }
+    }
+
+    /// launchd starts the daemon asynchronously after bootstrap; poll until
+    /// it answers instead of guessing how long that takes.
+    private func waitForHelper(timeout: Duration = .seconds(5)) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now + timeout
+        repeat {
+            let probed = await Task.detached { Self.probe(previous: .unknown) }.value
+            if probed != .notInstalled || clock.now >= deadline {
+                refreshGeneration += 1
+                state = probed
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        } while true
     }
 
     public func uninstall() async {
@@ -185,7 +211,9 @@ public enum AdminShell {
         let escaped = command
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
-        let promptEscaped = prompt.replacingOccurrences(of: "\"", with: "\\\"")
+        let promptEscaped = prompt
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
         return "do shell script \"\(escaped)\" with prompt \"\(promptEscaped)\" with administrator privileges"
     }
 

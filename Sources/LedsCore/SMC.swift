@@ -116,6 +116,12 @@ public final class SMC: @unchecked Sendable {
     private let transport: Transport
     private var infoCache: [UInt32: SMCKeyData.KeyInfo] = [:]
     private let lock = NSLock()
+    /// Fan index to its mode key name, which differs by firmware. Found
+    /// keys are cached; a miss is probed again next time.
+    private var modeKeys: [Int: String] = [:]
+
+    func cachedModeKey(_ id: Int) -> String? { lock.withLock { modeKeys[id] } }
+    func cacheModeKey(_ id: Int, _ key: String) { lock.withLock { modeKeys[id] = key } }
 
     public convenience init() throws {
         try self.init(serviceName: "AppleSMC")

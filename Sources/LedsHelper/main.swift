@@ -68,13 +68,9 @@ final class Daemon {
         require(fd >= 0, "socket() failed: \(errno)")
         unlink(HelperConstants.socketPath)
 
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        let pathBytes = Array(HelperConstants.socketPath.utf8)
-        require(pathBytes.count < MemoryLayout.size(ofValue: addr.sun_path), "socket path too long")
-        withUnsafeMutableBytes(of: &addr.sun_path) { buf in
-            for (i, b) in pathBytes.enumerated() { buf[i] = b }
-            buf[pathBytes.count] = 0
+        guard var addr = HelperSocket.address(HelperConstants.socketPath) else {
+            log("socket path too long")
+            exit(1)
         }
         let bound = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {

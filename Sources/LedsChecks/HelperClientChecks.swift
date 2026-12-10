@@ -96,8 +96,8 @@ func runHelperClientChecks() {
         return ok??.status == 0 && bad??.status != 0 && (bad??.stderr.contains("boom") ?? false) && missing! == nil
     }
     check("AdminShell escapes quotes and backslashes into the admin prompt script") {
-        AdminShell.source(#"echo "a\b""#, prompt: #"say "hi""#)
-            == #"do shell script "echo \"a\\b\"" with prompt "say \"hi\"" with administrator privileges"#
+        AdminShell.source(#"echo "a\b""#, prompt: #"say "hi" C:\x"#)
+            == #"do shell script "echo \"a\\b\"" with prompt "say \"hi\" C:\\x" with administrator privileges"#
     }
     check("AdminShell maps cancel, failure and launch errors") {
         let rec = ScriptRecorder(ScriptResult(status: 1, stderr: "execution error: User canceled. (-128)"))
@@ -141,6 +141,15 @@ func runHelperClientChecks() {
         readLine([String(repeating: "A", count: 300) + "\n"]) == nil
             && readLine([String(repeating: "A", count: 300)]) == nil
             && readLine([String(repeating: "A", count: 255) + "\n"])?.count == 255
+    }
+    check("HelperSocket refuses a socket path longer than sun_path") {
+        HelperSocket.address(String(repeating: "a", count: 104)) == nil
+            && HelperSocket.address(String(repeating: "a", count: 103)) != nil
+    }
+    check("HelperSocket reports a too-long socket path as an I/O error") {
+        withEnv(["LEDS_HELPER_SOCKET": "/tmp/" + String(repeating: "a", count: 200)]) {
+            do { _ = try HelperSocket.send(.ping); return false } catch HelperError.io(let m) { return m == "socket path too long" } catch { return false }
+        }
     }
     check("HelperSocket reports notRunning without a helper") {
         setenv("LEDS_HELPER_SOCKET", "/tmp/leds-none-\(UUID().uuidString.prefix(8)).sock", 1)

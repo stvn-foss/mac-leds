@@ -16,6 +16,7 @@ final class FakeSMCKernel {
     var rejectWrites: [String: Int] = [:]
     var failIndex: Set<Int> = []
     var writes: [String] = []
+    var reads: [String] = []
     var infoCalls = 0
 
     func set(_ key: String, _ type: String, _ bytes: [UInt8]) {
@@ -41,6 +42,7 @@ final class FakeSMCKernel {
             out.keyInfo.dataSize = UInt32(entry.bytes.count)
             out.keyInfo.dataType = fourCC(entry.type)
         case SMCCommand.readKey.rawValue:
+            reads.append(key)
             if let code = readResult[key] { out.result = code; return out }
             let src = keys[key]?.bytes ?? []
             withUnsafeMutableBytes(of: &out.bytes) { buf in
@@ -297,6 +299,17 @@ func runCoreCoverageChecks() {
         let k = twoFanKernel()
         try? k.smc().setFan(0, rpm: 9000, timeout: 1, retryDelay: 0)
         return k.writes == ["Ftst=1", "F0Md=1", "F0Tg=\(fltBytes(6000).map(String.init).joined(separator: ","))"]
+    }
+    check("fan mode key is probed once, then cached") {
+        let k = twoFanKernel()
+        k.remove("F0Md")
+        k.set("F0md", "ui8 ", [0])
+        let smc = k.smc()
+        _ = smc.fans()
+        k.reads.removeAll()
+        _ = smc.fans()
+        // Second pass reads each mode key once to get its value, never probes F0Md again.
+        return smc.modeKey(0) == "F0md" && !k.reads.contains("F0Md") && k.reads.filter { $0 == "F0md" }.count == 1
     }
     check("setFan refuses without readable limits and writes nothing") {
         let k = twoFanKernel(override: false)

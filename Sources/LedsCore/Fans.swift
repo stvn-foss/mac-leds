@@ -39,7 +39,11 @@ public enum FanError: Error, CustomStringConvertible {
 extension SMC {
     /// Mode key is `F0Md` on most machines, `F0md` on some newer firmware.
     func modeKey(_ id: Int) -> String? {
-        for key in ["F\(id)Md", "F\(id)md"] where (try? read(key)) != nil { return key }
+        if let key = cachedModeKey(id) { return key }
+        for key in ["F\(id)Md", "F\(id)md"] where (try? read(key)) != nil {
+            cacheModeKey(id, key)
+            return key
+        }
         return nil
     }
 
