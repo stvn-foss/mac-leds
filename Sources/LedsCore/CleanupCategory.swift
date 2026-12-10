@@ -1,11 +1,11 @@
 import Foundation
 
 public enum CleanupCategory: String, CaseIterable, Identifiable, Hashable {
-    case userCaches, logs, temporary, xcode, simulator, docker, npm, gradle, trash
+    case userCaches, logs, temporary, xcode, simulator, docker, npm, pnpm, gradle, trash
     public var id: String { rawValue }
 
     public static let general: [CleanupCategory] = [.userCaches, .logs, .temporary, .trash]
-    public static let developerTools: [CleanupCategory] = [.xcode, .simulator, .docker, .npm, .gradle]
+    public static let developerTools: [CleanupCategory] = [.xcode, .simulator, .docker, .npm, .pnpm, .gradle]
 
     public var isDeveloperTool: Bool { Self.developerTools.contains(self) }
 
@@ -18,6 +18,7 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Hashable {
         case .simulator: return "iOS Simulator"
         case .docker: return "Docker"
         case .npm: return "npm"
+        case .pnpm: return "pnpm"
         case .gradle: return "Gradle"
         case .trash: return "Trash"
         }
@@ -32,6 +33,7 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Hashable {
         case .simulator: return "CoreSimulator caches"
         case .docker: return "Build cache and dangling images; containers and volumes are kept"
         case .npm: return "~/.npm/_cacache"
+        case .pnpm: return "Store files no project hard-links; later installs download them again"
         case .gradle: return "~/.gradle/caches"
         case .trash: return "Items in the Trash"
         }
@@ -46,6 +48,7 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Hashable {
         case .simulator: return "iphone"
         case .docker: return "cube.box"
         case .npm: return "shippingbox.circle"
+        case .pnpm: return "archivebox"
         case .gradle: return "square.stack.3d.up"
         case .trash: return "trash"
         }
@@ -57,7 +60,7 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Hashable {
         ProcessInfo.processInfo.environment["LEDS_CLEANUP_ROOT"].map { URL(fileURLWithPath: $0) }
     }
 
-    /// Folders whose contents are removed. Docker is cleaned through its CLI instead.
+    /// Folders whose contents are removed. Docker and pnpm are cleaned through their CLIs instead.
     public var directories: [URL] {
         let override = Self.overrideRoot
         let home = override ?? FileManager.default.homeDirectoryForCurrentUser
@@ -74,6 +77,7 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Hashable {
         case .simulator: return [home.appending(path: "Library/Developer/CoreSimulator/Caches")]
         case .docker: return []
         case .npm: return [home.appending(path: ".npm/_cacache")]
+        case .pnpm: return []
         case .gradle: return [home.appending(path: ".gradle/caches")]
         case .trash: return [home.appending(path: ".Trash")]
         }
@@ -85,10 +89,10 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Hashable {
         self == .temporary ? 3 * 86_400 : 0
     }
 
-    /// False where an age cannot apply: Docker prunes through its CLI and
-    /// Finder empties the whole Trash.
+    /// False where an age cannot apply: Docker and pnpm prune through
+    /// their CLIs and Finder empties the whole Trash.
     public var supportsMinimumAge: Bool {
-        self != .docker && self != .trash
+        self != .docker && self != .pnpm && self != .trash
     }
 }
 
@@ -96,9 +100,10 @@ public struct CategoryScan: Equatable {
     public var bytes: Int64
     public var items: Int
     /// False when macOS privacy protection blocks reading (Trash without Full
-    /// Disk Access), or when Docker is installed but its engine is not running.
+    /// Disk Access), when Docker is installed but its engine is not running, or
+    /// when pnpm cannot name its store.
     public var readable: Bool
-    /// False when the tool is absent: none of its folders exist, or no Docker CLI.
+    /// False when the tool is absent: none of its folders exist, or no Docker or pnpm CLI.
     public var installed: Bool = true
 
     public init(bytes: Int64, items: Int, readable: Bool, installed: Bool = true) {

@@ -392,6 +392,7 @@ struct DiskCleanupPanel: View {
             switch category {
             case .trash: return "via Finder"
             case .docker: return "Not running"
+            case .pnpm: return "No store"
             default: return "No access"
             }
         }

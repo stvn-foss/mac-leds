@@ -42,7 +42,7 @@ public struct LoginItemControl: Sendable {
 }
 
 /// Effects outside the app (admin prompts, Finder, login items, the Docker
-/// CLI, the bundled helper). LedsChecks swaps these for recording fakes so
+/// and pnpm CLIs, the bundled helper). LedsChecks swaps these for recording fakes so
 /// the services that call them run without touching the Mac.
 public enum SystemHooks {
     nonisolated(unsafe) public static var appleScript: (String) async -> ScriptResult? = { await AppleScript.execute($0) }
@@ -51,6 +51,10 @@ public enum SystemHooks {
     nonisolated(unsafe) public static var dockerCandidates: [String]?
     /// Seconds a Docker CLI call may run.
     nonisolated(unsafe) public static var dockerTimeout: TimeInterval = 30
+    /// Where to look for the pnpm CLI; nil uses the standard install locations.
+    nonisolated(unsafe) public static var pnpmCandidates: [String]?
+    /// Seconds a pnpm CLI call may run; pruning a large store deletes many files.
+    nonisolated(unsafe) public static var pnpmTimeout: TimeInterval = 120
     /// Replaces the helper socket when set (fake-system runs).
     nonisolated(unsafe) public static var helperTransport: ((HelperCommand, Int) throws -> String)?
     /// LedsHelper binary to install; nil uses the one inside the app bundle.

@@ -97,6 +97,7 @@ public final class DiskCleaner {
     ///   categories that take no age.
     public nonisolated static func measure(_ category: CleanupCategory, minimumAge: TimeInterval? = nil) -> CategoryScan {
         if category == .docker { return DockerCLI.measure() }
+        if category == .pnpm { return PnpmCLI.measure() }
         let m = FileCleanup.measure(category.directories, minimumAge: effectiveAge(category, minimumAge))
         var scan = CategoryScan(bytes: m.bytes, items: m.items, readable: m.readable)
         if category.isDeveloperTool {
@@ -107,6 +108,7 @@ public final class DiskCleaner {
 
     public nonisolated static func delete(_ category: CleanupCategory, minimumAge: TimeInterval? = nil) -> (bytes: Int64, failed: Int) {
         if category == .docker { return DockerCLI.prune() }
+        if category == .pnpm { return PnpmCLI.prune() }
         // Never remove this app's own cache folder while it is running.
         let own: Set<String> = [Bundle.main.bundleIdentifier ?? "stvn.foss.leds"]
         let r = FileCleanup.removeContents(of: category.directories, minimumAge: effectiveAge(category, minimumAge), excluding: own)
@@ -158,13 +160,87 @@ public enum DockerCLI {
     /// Runs the CLI with a time limit (30 s by default); nil on launch failure, timeout or
     /// non-zero exit (for example when the Docker engine is not running).
     private static func run(_ docker: URL, _ arguments: [String]) -> String? {
+        ToolCLI.run(docker, arguments, timeout: SystemHooks.dockerTimeout)
+    }
+}
+
+/// pnpm keeps every package once in a content-addressable store and is the
+/// one that knows which of its files are still in use, so the store is
+/// pruned through `pnpm store prune`, never by deleting files here.
+///
+/// Prune removes store files that no project hard-links. On APFS pnpm
+/// clones files into projects instead (copy-on-write), which leaves no hard
+/// link: prune then removes packages that projects still use. Projects keep
+/// working, the next install downloads again, and the space freed is less
+/// than the size removed because clones share their blocks.
+public enum PnpmCLI {
+    public static var executable: URL? {
+        // Never touch a real pnpm store while tests redirect cleanup.
+        guard CleanupCategory.overrideRoot == nil else { return nil }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let candidates = SystemHooks.pnpmCandidates ?? [
+            "\(home)/Library/pnpm/pnpm",
+            "/opt/homebrew/bin/pnpm",
+            "/usr/local/bin/pnpm",
+        ]
+        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) }
+    }
+
+    /// Size of what `pnpm store prune` would remove.
+    public static func measure() -> CategoryScan {
+        guard let pnpm = executable else { return CategoryScan(bytes: 0, items: 0, readable: false, installed: false) }
+        guard let store = storePath(pnpm) else { return CategoryScan(bytes: 0, items: 0, readable: false, installed: true) }
+        let u = unreferenced(in: store.appending(path: "files"))
+        return CategoryScan(bytes: u.bytes, items: u.items, readable: true, installed: true)
+    }
+
+    public static func prune() -> (bytes: Int64, failed: Int) {
+        guard let pnpm = executable else { return (0, 0) }
+        let before = measure().bytes
+        let failed = run(pnpm, ["store", "prune"]) == nil ? 1 : 0
+        let after = measure().bytes
+        return (max(0, before - after), failed)
+    }
+
+    /// The active store, as `pnpm store path` prints it; nil when the CLI fails.
+    static func storePath(_ pnpm: URL) -> URL? {
+        guard let path = run(pnpm, ["store", "path"])?.trimmingCharacters(in: .whitespacesAndNewlines), path.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: path)
+    }
+
+    /// Files with a single link, the ones prune removes. A missing folder
+    /// (nothing installed yet) counts as empty.
+    static func unreferenced(in files: URL) -> (bytes: Int64, items: Int) {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .linkCountKey, .totalFileAllocatedSizeKey]
+        let enumerator = FileManager.default.enumerator(
+            at: files, includingPropertiesForKeys: Array(keys), options: [], errorHandler: { _, _ in true }
+        )
+        var bytes: Int64 = 0, items = 0
+        while let item = enumerator?.nextObject() as? URL {
+            guard let v = try? item.resourceValues(forKeys: keys), v.isRegularFile == true, v.linkCount == 1 else { continue }
+            bytes += Int64(v.totalFileAllocatedSize ?? 0)
+            items += 1
+        }
+        return (bytes, items)
+    }
+
+    private static func run(_ pnpm: URL, _ arguments: [String]) -> String? {
+        ToolCLI.run(pnpm, arguments, timeout: SystemHooks.pnpmTimeout)
+    }
+}
+
+/// Runs a developer tool's CLI on behalf of DockerCLI and PnpmCLI.
+enum ToolCLI {
+    /// nil on launch failure, timeout or non-zero exit.
+    static func run(_ tool: URL, _ arguments: [String], timeout: TimeInterval) -> String? {
         let p = Process()
-        p.executableURL = docker
+        p.executableURL = tool
         p.arguments = arguments
         var env = ProcessInfo.processInfo.environment
         // Apps launched from Finder get a minimal PATH; Docker's credential
-        // and context helpers live next to the CLI.
-        env["PATH"] = [docker.deletingLastPathComponent().path, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"].joined(separator: ":")
+        // and context helpers live next to the CLI, and a pnpm installed
+        // through Homebrew needs node from the same folder.
+        env["PATH"] = [tool.deletingLastPathComponent().path, "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"].joined(separator: ":")
         p.environment = env
         let out = Pipe()
         p.standardOutput = out
@@ -180,7 +256,7 @@ public enum DockerCLI {
             collected.data = out.fileHandleForReading.readDataToEndOfFile()
             drained.signal()
         }
-        guard exited.wait(timeout: .now() + SystemHooks.dockerTimeout) == .success else {
+        guard exited.wait(timeout: .now() + timeout) == .success else {
             p.terminate()
             _ = exited.wait(timeout: .now() + 5)
             return nil

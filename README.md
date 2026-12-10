@@ -114,9 +114,12 @@ Without the helper, **Free up RAM** still works from the dropdown via a one-off 
 | Logs | Contents of `~/Library/Logs` |
 | Temporary files | Items in `$TMPDIR` unmodified for 3 days (the default; see below) |
 | Developer caches | Xcode DerivedData, CoreSimulator caches, `~/.npm/_cacache` |
+| pnpm | Runs `pnpm store prune`, which removes store files no project hard-links (see below) |
 | Trash | Emptied through Finder (macOS blocks direct reads of `~/.Trash` without Full Disk Access) |
 
-Settings → Cleanup → **Leave recent items alone** sets a minimum age per category (none, 3 days, 1 week, 2 weeks or 1 month) that manual and automatic cleanup both follow; sizes shown count only what is old enough. Age is the last modification of an item or of anything inside it, so a DerivedData folder built yesterday stays while one untouched for a month goes. Files that are written once and then only read (Xcode device support) age even while in use. Docker and Trash take no age.
+Settings → Cleanup → **Leave recent items alone** sets a minimum age per category (none, 3 days, 1 week, 2 weeks or 1 month) that manual and automatic cleanup both follow; sizes shown count only what is old enough. Age is the last modification of an item or of anything inside it, so a DerivedData folder built yesterday stays while one untouched for a month goes. Files that are written once and then only read (Xcode device support) age even while in use. Docker, pnpm and Trash take no age.
+
+pnpm is listed when its CLI is found in `~/Library/pnpm`, `/opt/homebrew/bin` or `/usr/local/bin`. On APFS pnpm clones files into projects (copy-on-write) instead of hard-linking them, so `pnpm store prune` also removes packages that projects still use: the projects keep working, the next install downloads again, and the space freed is less than the size shown because clones share their blocks. The size shown is the total of the store files prune would remove.
 
 Symbolic links are deleted, never followed. Automatic disk cleanup runs at most once every 6 h when free space drops below the configured threshold and never includes Trash.
 
