@@ -27,7 +27,7 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .userCaches: return "~/Library/Caches — rebuilt by apps on demand"
         case .logs: return "~/Library/Logs"
-        case .temporary: return "Your temp folder, items older than 3 days"
+        case .temporary: return "Your temp folder"
         case .xcode: return "DerivedData and device support files, rebuilt on next build or device connect"
         case .simulator: return "CoreSimulator caches"
         case .docker: return "Build cache and dangling images; containers and volumes are kept"
@@ -80,8 +80,15 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Hashable {
     }
 
     /// Items younger than this are skipped (open temp files, in-flight downloads).
+    /// The default; Settings lets the user pick another age per category.
     public var minimumAge: TimeInterval {
         self == .temporary ? 3 * 86_400 : 0
+    }
+
+    /// False where an age cannot apply: Docker prunes through its CLI and
+    /// Finder empties the whole Trash.
+    public var supportsMinimumAge: Bool {
+        self != .docker && self != .trash
     }
 }
 

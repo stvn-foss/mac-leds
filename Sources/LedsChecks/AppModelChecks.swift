@@ -146,6 +146,31 @@ func runAppModelChecks() {
                 return ran && logsLeft == 0 && !rec.sources.contains { $0.contains("empty trash") }
             }
         }
+        check("AppModel applies the age from Preferences to manual and automatic cleanup") {
+            let root = seededCleanupRoot()
+            defer { try? FileManager.default.removeItem(at: root) }
+            let logs = root.appending(path: "Library/Logs")
+            let caches = root.appending(path: "Library/Caches")
+            seedAgedItem(in: logs, name: "stale", days: 20)
+            seedAgedItem(in: caches, name: "stale", days: 20)
+            return withEnv(["LEDS_CLEANUP_ROOT": root.path]) {
+                let m = makeModel()
+                let p = m.preferences
+                p.cleanupMinimumAgeDays[.logs] = 14
+                p.cleanupMinimumAgeDays[.userCaches] = 14
+                _ = runAsync { await m.diskCleaner.scan() }
+                let counted = m.diskCleaner.scans[.userCaches]?.items
+                _ = runAsync { await m.diskCleaner.clean([.userCaches]) }
+                let cachesLeft = try? FileManager.default.contentsOfDirectory(atPath: caches.path)
+                p.autoDiskClean = true
+                p.autoDiskThresholdGB = 1_000_000  // free space is always below this
+                p.autoDiskCategories = [.logs]
+                m.start()
+                let ran = pump(20) { m.automationLog.contains { $0.message.hasPrefix("Auto disk cleanup") } }
+                let logsLeft = try? FileManager.default.contentsOfDirectory(atPath: logs.path)
+                return counted == 1 && cachesLeft == ["demo"] && ran && logsLeft == ["demo"]
+            }
+        }
     }
 }
 

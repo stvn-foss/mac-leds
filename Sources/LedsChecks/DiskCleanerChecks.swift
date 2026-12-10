@@ -13,6 +13,19 @@ func seededCleanupRoot() -> URL {
     return root
 }
 
+/// Adds `name` with a file inside to `dir`, last modified `days` ago.
+func seedAgedItem(in dir: URL, name: String, days: Double) {
+    let fm = FileManager.default
+    let item = dir.appending(path: name)
+    try? fm.createDirectory(at: item, withIntermediateDirectories: true)
+    fm.createFile(atPath: item.appending(path: "blob").path, contents: Data(count: 100_000))
+    let date = Date().addingTimeInterval(-days * 86_400)
+    // Children before parents: writing the file touched the folder.
+    for path in [item.appending(path: "blob").path, item.path] {
+        try? fm.setAttributes([.modificationDate: date], ofItemAtPath: path)
+    }
+}
+
 /// A shell script standing in for the Docker CLI. FAKE_DOCKER_STATE marks a
 /// completed prune; FAKE_DOCKER_EXIT and FAKE_DOCKER_SLEEP simulate failures.
 func fakeDocker() -> (script: URL, state: URL) {
@@ -165,6 +178,54 @@ func runDiskCleanerChecks() {
                 c.selection = [.npm, .xcode]
                 return c.selectedBytes == c.scans[.xcode]?.bytes
             }
+        }
+        check("DiskCleaner counts and cleans only items past the category's age") {
+            let root = seededCleanupRoot()
+            defer { try? FileManager.default.removeItem(at: root) }
+            let caches = root.appending(path: "Library/Caches")
+            seedAgedItem(in: caches, name: "stale", days: 20)
+            seedAgedItem(in: caches, name: "recent", days: 10)
+            return withEnv(["LEDS_CLEANUP_ROOT": root.path]) {
+                let c = DiskCleaner()
+                c.minimumAge = { $0 == .userCaches ? 14 * 86_400 : $0.minimumAge }
+                _ = runAsync { await c.scan() }
+                let counted = c.scans[.userCaches]?.items
+                let freed = runAsync { await c.clean([.userCaches, .logs]) } ?? 0
+                let cachesLeft = (try? FileManager.default.contentsOfDirectory(atPath: caches.path))?.sorted()
+                let logsLeft = (try? FileManager.default.contentsOfDirectory(atPath: root.appending(path: "Library/Logs").path))?.count
+                // Logs keep their own age (none), so the fresh log folder goes.
+                return counted == 1 && freed > 0 && cachesLeft == ["demo", "recent"] && logsLeft == 0
+                    && c.scans[.userCaches]?.items == 0
+            }
+        }
+        check("DiskCleaner uses each category's default age on its own") {
+            let root = seededCleanupRoot()
+            defer { try? FileManager.default.removeItem(at: root) }
+            seedAgedItem(in: root.appending(path: "tmp"), name: "old", days: 4)
+            seedAgedItem(in: root.appending(path: "tmp"), name: "new", days: 2)
+            return withEnv(["LEDS_CLEANUP_ROOT": root.path]) {
+                let c = DiskCleaner()
+                _ = runAsync { await c.clean([.temporary]) }
+                return (try? FileManager.default.contentsOfDirectory(atPath: root.appending(path: "tmp").path)) == ["new"]
+            }
+        }
+        check("DiskCleaner measure and delete take an explicit age") {
+            let root = seededCleanupRoot()
+            defer { try? FileManager.default.removeItem(at: root) }
+            let logs = root.appending(path: "Library/Logs")
+            seedAgedItem(in: logs, name: "stale", days: 40)
+            return withEnv(["LEDS_CLEANUP_ROOT": root.path]) {
+                let all = DiskCleaner.measure(.logs).items
+                let old = DiskCleaner.measure(.logs, minimumAge: 30 * 86_400).items
+                let removed = DiskCleaner.delete(.logs, minimumAge: 30 * 86_400)
+                let left = try? FileManager.default.contentsOfDirectory(atPath: logs.path)
+                return all == 2 && old == 1 && removed.bytes > 0 && removed.failed == 0 && left == ["demo"]
+            }
+        }
+        check("DiskCleaner never applies an age to Trash or Docker, or a negative one") {
+            DiskCleaner.effectiveAge(.trash, 30 * 86_400) == 0 && DiskCleaner.effectiveAge(.docker, 86_400) == 0
+                && DiskCleaner.effectiveAge(.logs, -5) == 0 && DiskCleaner.effectiveAge(.temporary, nil) == 3 * 86_400
+                && DiskCleaner.effectiveAge(.simulator, 14 * 86_400) == 14 * 86_400
         }
         check("DiskCleaner runs one scan at a time") {
             let c = DiskCleaner()

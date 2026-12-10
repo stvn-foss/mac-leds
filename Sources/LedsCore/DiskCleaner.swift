@@ -11,6 +11,14 @@ public final class DiskCleaner {
     public private(set) var lastResult: String?
     public private(set) var lastRun: Date?
     public var selection: Set<CleanupCategory> = [.userCaches, .logs, .temporary]
+    /// Age below which a category's items are left alone. AppModel points
+    /// it at Preferences; on its own a cleaner uses each category's default.
+    @ObservationIgnored public var minimumAge: @MainActor (CleanupCategory) -> TimeInterval = { $0.minimumAge }
+
+    /// Read on the main actor before file work moves off it.
+    private var minimumAges: [CleanupCategory: TimeInterval] {
+        Dictionary(uniqueKeysWithValues: CleanupCategory.allCases.map { ($0, minimumAge($0)) })
+    }
 
     public var selectedBytes: Int64 {
         selection.reduce(0) { $0 + (scans[$1].map { $0.installed ? $0.bytes : 0 } ?? 0) }
@@ -25,10 +33,11 @@ public final class DiskCleaner {
         guard !scanning else { return }
         scanning = true
         defer { scanning = false }
+        let ages = minimumAges
         scans = await Task.detached(priority: .userInitiated) {
             var result: [CleanupCategory: CategoryScan] = [:]
             for category in CleanupCategory.allCases {
-                result[category] = Self.measure(category)
+                result[category] = Self.measure(category, minimumAge: ages[category])
             }
             return result
         }.value
@@ -44,10 +53,11 @@ public final class DiskCleaner {
         var freed: Int64 = 0
         var failures = 0
         let fileCategories = categories.subtracting([.trash]).filter { scans[$0]?.installed ?? true }
+        let ages = minimumAges
         let fileResult = await Task.detached(priority: .userInitiated) {
             var bytes: Int64 = 0, failed = 0
             for category in fileCategories {
-                let r = Self.delete(category)
+                let r = Self.delete(category, minimumAge: ages[category])
                 bytes += r.bytes
                 failed += r.failed
             }
@@ -83,9 +93,11 @@ public final class DiskCleaner {
 
     // MARK: - File system work (off main actor)
 
-    public nonisolated static func measure(_ category: CleanupCategory) -> CategoryScan {
+    /// - Parameter minimumAge: nil uses the category's default. Ignored for
+    ///   categories that take no age.
+    public nonisolated static func measure(_ category: CleanupCategory, minimumAge: TimeInterval? = nil) -> CategoryScan {
         if category == .docker { return DockerCLI.measure() }
-        let m = FileCleanup.measure(category.directories, minimumAge: category.minimumAge)
+        let m = FileCleanup.measure(category.directories, minimumAge: effectiveAge(category, minimumAge))
         var scan = CategoryScan(bytes: m.bytes, items: m.items, readable: m.readable)
         if category.isDeveloperTool {
             scan.installed = category.directories.contains { FileManager.default.fileExists(atPath: $0.path) }
@@ -93,12 +105,16 @@ public final class DiskCleaner {
         return scan
     }
 
-    public nonisolated static func delete(_ category: CleanupCategory) -> (bytes: Int64, failed: Int) {
+    public nonisolated static func delete(_ category: CleanupCategory, minimumAge: TimeInterval? = nil) -> (bytes: Int64, failed: Int) {
         if category == .docker { return DockerCLI.prune() }
         // Never remove this app's own cache folder while it is running.
         let own: Set<String> = [Bundle.main.bundleIdentifier ?? "stvn.foss.leds"]
-        let r = FileCleanup.removeContents(of: category.directories, minimumAge: category.minimumAge, excluding: own)
+        let r = FileCleanup.removeContents(of: category.directories, minimumAge: effectiveAge(category, minimumAge), excluding: own)
         return (r.bytes, r.failed)
+    }
+
+    nonisolated static func effectiveAge(_ category: CleanupCategory, _ requested: TimeInterval?) -> TimeInterval {
+        category.supportsMinimumAge ? max(0, requested ?? category.minimumAge) : 0
     }
 }
 
