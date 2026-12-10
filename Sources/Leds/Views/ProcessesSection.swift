@@ -12,8 +12,8 @@ struct ProcessesSection: View {
         let top = Array((byMemory ? monitor.apps.sorted { $0.footprint > $1.footprint } : monitor.apps).prefix(5))
         SectionCard(title: "Top consumers", symbol: "list.number") {
             HStack(spacing: 6) {
-                sortButton("CPU", symbol: "arrow.up.arrow.down", active: !byMemory) { model.sortProcessesByMemory = false }
-                sortButton("RAM", symbol: "arrow.up.arrow.down", active: byMemory) { model.sortProcessesByMemory = true }
+                sortButton("CPU", active: !byMemory) { model.sortProcessesByMemory = false }
+                sortButton("RAM", active: byMemory) { model.sortProcessesByMemory = true }
             }
         } content: {
             if top.isEmpty {
@@ -42,8 +42,8 @@ struct ProcessesSection: View {
         .onDisappear { model.monitor.detailedProcesses = false }
     }
 
-    private func sortButton(_ title: String, symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Label(title, systemImage: symbol) }
+    private func sortButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
             .buttonStyle(.borderless)
             .font(.system(size: 10, weight: active ? .semibold : .regular))
             .foregroundStyle(active ? Color.accentColor : .secondary)
