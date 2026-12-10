@@ -64,7 +64,7 @@ Symbolic links are deleted, never followed. Automatic disk cleanup runs at most 
 swift run LedsChecks
 ```
 
-301 checks: everything in LedsCore (helper protocol and engine, SMC and HID decoding through injected fakes, fans, samplers, preferences, cleanup, the helper client, fan and memory controllers, and AppModel automation against an in-process fake helper), plus the LedsHelper daemon run as a child process on a scratch socket. None of them touch the installed helper, your settings, login items or the Trash.
+309 checks: everything in LedsCore (helper protocol and engine, SMC and HID decoding through injected fakes, fans, samplers, preferences, cleanup, the helper client, fan and memory controllers, and AppModel automation against an in-process fake helper), plus the LedsHelper daemon run as a child process on a scratch socket. None of them touch the installed helper, your settings, login items or the Trash.
 
 `scripts/coverage.sh [paths…]` runs the checks with coverage and prints an llvm-cov report (default: `Sources/LedsCore`).
 
