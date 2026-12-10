@@ -23,7 +23,7 @@ struct SettingsView: View {
         }
         .controlSize(.small)
         .font(.system(size: 12))
-        .frame(width: 460, height: 420)
+        .frame(width: 460, height: 560)
         .onChange(of: model.preferences.monitorAllSensors) { model.applyInterval() }
     }
 }
