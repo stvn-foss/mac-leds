@@ -32,10 +32,10 @@ open dist/Leds.app
 
 Fan control and automatic RAM cleanup need root. Settings → General → **Install Helper…** asks for an admin password once and installs:
 
-- `/Library/PrivilegedHelperTools/com.leds.helper` (the bundled `LedsHelper`)
-- `/Library/LaunchDaemons/com.leds.helper.plist`
+- `/Library/PrivilegedHelperTools/stvn.foss.leds.helper` (the bundled `LedsHelper`)
+- `/Library/LaunchDaemons/stvn.foss.leds.helper.plist`
 
-The daemon listens on `/var/run/com.leds.helper.sock` (mode `0600`, owned by the installing user), checks the peer UID per connection, and accepts only `PING`, `FAN_SET <id> <rpm>`, `FAN_AUTO <id>`, `FAN_AUTO_ALL`, `PURGE`, `PROCS`. `PROCS` returns every process's CPU time, memory footprint and disk bytes as one JSON line, so the app can include other users' processes (WindowServer, kernel_task) in Top consumers; it is read-only and takes no arguments. RPM is clamped to the firmware min/max; a fan whose min/max cannot be read is refused. Connections are served concurrently (up to 8; more get `ERR busy`), so `PING` answers during a slow fan set or purge, and only one `PURGE` runs at a time.
+The daemon listens on `/var/run/stvn.foss.leds.helper.sock` (mode `0600`, owned by the installing user), checks the peer UID per connection, and accepts only `PING`, `FAN_SET <id> <rpm>`, `FAN_AUTO <id>`, `FAN_AUTO_ALL`, `PURGE`, `PROCS`. `PROCS` returns every process's CPU time, memory footprint and disk bytes as one JSON line, so the app can include other users' processes (WindowServer, kernel_task) in Top consumers; it is read-only and takes no arguments. RPM is clamped to the firmware min/max; a fan whose min/max cannot be read is refused. Connections are served concurrently (up to 8; more get `ERR busy`), so `PING` answers during a slow fan set or purge, and only one `PURGE` runs at a time.
 
 Fan safety:
 
@@ -96,8 +96,8 @@ Dumps fans, temperature groups and every sensor.
 | "Fans are in manual mode, set by another app" | Another fan tool (e.g. Macs Fan Control) holds the SMC override; quit it or set it to Auto before using Leds' fan modes |
 | Helper status "Outdated" | Click **Update Helper…** after rebuilding |
 | Trash size shows "via Finder" | Expected without Full Disk Access; cleaning still works and macOS asks once for Finder automation permission |
-| Helper logs | `/var/log/com.leds.helper.log` |
-| Remove helper manually | `sudo launchctl bootout system/com.leds.helper && sudo rm /Library/LaunchDaemons/com.leds.helper.plist /Library/PrivilegedHelperTools/com.leds.helper` |
+| Helper logs | `/var/log/stvn.foss.leds.helper.log` |
+| Remove helper manually | `sudo launchctl bootout system/stvn.foss.leds.helper && sudo rm /Library/LaunchDaemons/stvn.foss.leds.helper.plist /Library/PrivilegedHelperTools/stvn.foss.leds.helper` |
 
 ## License
 
