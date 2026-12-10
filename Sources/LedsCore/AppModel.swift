@@ -3,7 +3,7 @@ import Observation
 import ServiceManagement
 
 public enum SettingsTab: String, Hashable, Sendable, CaseIterable {
-    case general, menuBar, fans, cleanup, sensors
+    case general, menuBar, fans, cleanup, advice, sensors
 }
 
 public struct AutomationEvent: Identifiable, Equatable {
@@ -74,6 +74,8 @@ public final class AppModel {
 
     public func applyInterval() {
         monitor.includeAllSensors = preferences.monitorAllSensors
+        let thresholds = preferences.adviceThresholds
+        if monitor.adviceThresholds != thresholds { monitor.adviceThresholds = thresholds }
         guard appliedInterval != preferences.refreshInterval else { return }
         appliedInterval = preferences.refreshInterval
         monitor.start(interval: preferences.refreshInterval)

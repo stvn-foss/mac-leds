@@ -22,6 +22,10 @@ public final class SystemMonitor {
     /// read every tick instead of every `backgroundProcessInterval`.
     public var detailedProcesses = false
     @ObservationIgnored public var backgroundProcessInterval: TimeInterval = 10
+    /// Applied from the next process sample; history the rules keep survives.
+    @ObservationIgnored public var adviceThresholds = ResourceAdvisor.Thresholds() {
+        didSet { advisor.thresholds = adviceThresholds }
+    }
 
     public private(set) var cpuHistory = History()
     public private(set) var memoryHistory = History()

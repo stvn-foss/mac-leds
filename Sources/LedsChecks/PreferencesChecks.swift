@@ -117,3 +117,40 @@ func runPreferencesChecks() {
     }
     check("CategoryScan defaults to installed") { CategoryScan(bytes: 1, items: 1, readable: true).installed }
 }
+
+func runAdvicePreferencesChecks() {
+    MainActor.assumeIsolated {
+        check("Advice defaults match the advisor's built-in thresholds") {
+            Preferences(defaults: scratchDefaults()).adviceThresholds == ResourceAdvisor.Thresholds()
+        }
+        check("Advice thresholds clamp hand-edited values on load") {
+            let d = scratchDefaults()
+            d.set(0.0, forKey: "adviceCPUPercent"); d.set(0.0, forKey: "adviceCPUMinutes")
+            d.set(999.0, forKey: "adviceSwapGB"); d.set(Double.nan, forKey: "adviceGrowthGB")
+            d.set(0.0, forKey: "adviceSprawlCount")
+            let p = Preferences(defaults: d)
+            return p.adviceCPUPercent == 50 && p.adviceCPUMinutes == 1 && p.adviceSwapGB == 16
+                && p.adviceGrowthGB == 0.5 && p.adviceSprawlCount == 10
+        }
+        check("Advice thresholds persist and convert to seconds and bytes") {
+            let d = scratchDefaults()
+            let p = Preferences(defaults: d)
+            p.adviceCPUMinutes = 5; p.adviceVMGB = 8; p.adviceGrowthMinutes = 60
+            let t = Preferences(defaults: d).adviceThresholds
+            return t.cpuDuration == 300 && t.vmBytes == 8 << 30 && t.growthWindow == 3600
+        }
+        check("AppModel hands changed thresholds to the advisor") {
+            let model = AppModel(preferences: Preferences(defaults: scratchDefaults()))
+            model.preferences.adviceSprawlCount = 50
+            model.applyInterval()
+            return model.monitor.adviceThresholds.sprawlCount == 50
+        }
+    }
+    check("advisor: a raised CPU threshold silences a busy app") {
+        var t = ResourceAdvisor.Thresholds(); t.cpuPercent = 200
+        var advisor = ResourceAdvisor(thresholds: t)
+        let app = AppUsage(name: "Xcode", cpuPercent: 150, footprint: 0)
+        _ = advisor.update(apps: [app], memory: MemorySample(), now: Date(timeIntervalSince1970: 0))
+        return advisor.update(apps: [app], memory: MemorySample(), now: Date(timeIntervalSince1970: 600)).isEmpty
+    }
+}

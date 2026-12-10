@@ -26,7 +26,7 @@ public struct Advice: Equatable, Sendable, Identifiable {
 /// saw; none acts on its own. State is the per-app history the time-based
 /// rules need, so it is a value the caller keeps between samples.
 public struct ResourceAdvisor: Sendable {
-    public struct Thresholds: Sendable {
+    public struct Thresholds: Equatable, Sendable {
         public var cpuPercent = 80.0
         public var cpuDuration: TimeInterval = 120
         public var swapBytes: UInt64 = 2 << 30

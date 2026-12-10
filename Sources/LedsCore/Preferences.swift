@@ -22,6 +22,13 @@ public final class Preferences {
     public static let autoMemoryThresholdRange: ClosedRange<Double> = 60...95
     public static let autoMemoryCooldowns: [Double] = [5, 15, 30, 60]
     public static let autoDiskThresholdRange: ClosedRange<Double> = 5...100
+    public static let adviceCPURange: ClosedRange<Double> = 50...400
+    public static let adviceCPUMinutes: [Double] = [1, 2, 5, 10]
+    public static let adviceSwapRange: ClosedRange<Double> = 1...16
+    public static let adviceGrowthRange: ClosedRange<Double> = 0.5...8
+    public static let adviceGrowthMinutes: [Double] = [15, 30, 60]
+    public static let adviceVMRange: ClosedRange<Double> = 2...32
+    public static let adviceSprawlRange: ClosedRange<Double> = 10...100
 
     public var refreshInterval: Double { didSet { defaults.set(refreshInterval, forKey: "refreshInterval") } }
     /// Off by default: reading every sensor costs one IPC round trip each
@@ -56,6 +63,29 @@ public final class Preferences {
         didSet { defaults.set(autoDiskCategories.map(\.rawValue), forKey: "autoDiskCategories") }
     }
 
+    /// Advice thresholds. Percent of one core; sizes in GB (base 1024, as
+    /// Activity Monitor shows memory); durations in minutes.
+    public var adviceCPUPercent: Double { didSet { defaults.set(adviceCPUPercent, forKey: "adviceCPUPercent") } }
+    public var adviceCPUMinutes: Double { didSet { defaults.set(adviceCPUMinutes, forKey: "adviceCPUMinutes") } }
+    public var adviceSwapGB: Double { didSet { defaults.set(adviceSwapGB, forKey: "adviceSwapGB") } }
+    public var adviceGrowthGB: Double { didSet { defaults.set(adviceGrowthGB, forKey: "adviceGrowthGB") } }
+    public var adviceGrowthMinutes: Double { didSet { defaults.set(adviceGrowthMinutes, forKey: "adviceGrowthMinutes") } }
+    public var adviceVMGB: Double { didSet { defaults.set(adviceVMGB, forKey: "adviceVMGB") } }
+    public var adviceSprawlCount: Double { didSet { defaults.set(adviceSprawlCount, forKey: "adviceSprawlCount") } }
+
+    public var adviceThresholds: ResourceAdvisor.Thresholds {
+        var t = ResourceAdvisor.Thresholds()
+        let gb = Double(1 << 30)
+        t.cpuPercent = adviceCPUPercent
+        t.cpuDuration = adviceCPUMinutes * 60
+        t.swapBytes = UInt64(adviceSwapGB * gb)
+        t.growthBytes = UInt64(adviceGrowthGB * gb)
+        t.growthWindow = adviceGrowthMinutes * 60
+        t.vmBytes = UInt64(adviceVMGB * gb)
+        t.sprawlCount = Int(adviceSprawlCount)
+        return t
+    }
+
     /// - Parameter defaults: the store; LedsChecks passes a scratch suite.
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -80,6 +110,13 @@ public final class Preferences {
             "autoMemoryCooldownMinutes": 15.0,
             "autoDiskClean": false,
             "autoDiskThresholdGB": 15.0,
+            "adviceCPUPercent": 80.0,
+            "adviceCPUMinutes": 2.0,
+            "adviceSwapGB": 2.0,
+            "adviceGrowthGB": 1.0,
+            "adviceGrowthMinutes": 30.0,
+            "adviceVMGB": 4.0,
+            "adviceSprawlCount": 30.0,
             "autoDiskCategories": [CleanupCategory.userCaches.rawValue, CleanupCategory.logs.rawValue, CleanupCategory.temporary.rawValue],
         ])
         // Snap values saved by older versions (2 s, 3 s) to the nearest option.
@@ -104,6 +141,13 @@ public final class Preferences {
         autoMemoryCooldownMinutes = Self.nearest(defaults.double(forKey: "autoMemoryCooldownMinutes"), in: Self.autoMemoryCooldowns)
         autoDiskClean = defaults.bool(forKey: "autoDiskClean")
         autoDiskThresholdGB = Self.clamp(defaults.double(forKey: "autoDiskThresholdGB"), to: Self.autoDiskThresholdRange)
+        adviceCPUPercent = Self.clamp(defaults.double(forKey: "adviceCPUPercent"), to: Self.adviceCPURange)
+        adviceCPUMinutes = Self.nearest(defaults.double(forKey: "adviceCPUMinutes"), in: Self.adviceCPUMinutes)
+        adviceSwapGB = Self.clamp(defaults.double(forKey: "adviceSwapGB"), to: Self.adviceSwapRange)
+        adviceGrowthGB = Self.clamp(defaults.double(forKey: "adviceGrowthGB"), to: Self.adviceGrowthRange)
+        adviceGrowthMinutes = Self.nearest(defaults.double(forKey: "adviceGrowthMinutes"), in: Self.adviceGrowthMinutes)
+        adviceVMGB = Self.clamp(defaults.double(forKey: "adviceVMGB"), to: Self.adviceVMRange)
+        adviceSprawlCount = Self.clamp(defaults.double(forKey: "adviceSprawlCount"), to: Self.adviceSprawlRange)
         let raw = defaults.stringArray(forKey: "autoDiskCategories") ?? []
         autoDiskCategories = Set(raw.compactMap(CleanupCategory.init(rawValue:))).subtracting([.trash])
     }
