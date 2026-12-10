@@ -13,7 +13,7 @@ struct ProcessesSection: View {
         SectionCard(title: "Top consumers", symbol: "list.number") {
             HStack(spacing: 6) {
                 sortButton("CPU", symbol: "arrow.up.arrow.down", active: !byMemory) { model.sortProcessesByMemory = false }
-                sortButton("Memory", symbol: "arrow.up.arrow.down", active: byMemory) { model.sortProcessesByMemory = true }
+                sortButton("RAM", symbol: "arrow.up.arrow.down", active: byMemory) { model.sortProcessesByMemory = true }
             }
         } content: {
             if top.isEmpty {
@@ -47,7 +47,7 @@ struct ProcessesSection: View {
             .buttonStyle(.borderless)
             .font(.system(size: 10, weight: active ? .semibold : .regular))
             .foregroundStyle(active ? Color.accentColor : .secondary)
-            .help("Sort by \(title.lowercased())")
+            .help("Sort by \(title)")
     }
 
     private func memoryPercent(_ footprint: some BinaryInteger, of total: some BinaryInteger) -> String {
