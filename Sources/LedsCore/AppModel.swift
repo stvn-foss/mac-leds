@@ -74,8 +74,6 @@ public final class AppModel {
 
     public func applyInterval() {
         monitor.includeAllSensors = preferences.monitorAllSensors
-        let thresholds = preferences.adviceThresholds
-        if monitor.adviceThresholds != thresholds { monitor.adviceThresholds = thresholds }
         let viaHelper = helper.isReady
         if viaHelper != (monitor.processSource != nil) {
             monitor.processSource = viaHelper ? HelperManager.processes : nil

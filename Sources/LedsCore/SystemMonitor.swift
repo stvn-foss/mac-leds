@@ -14,9 +14,8 @@ public final class SystemMonitor {
     public private(set) var temperatures = TemperatureReading()
     public private(set) var fans: [FanInfo] = []
     public private(set) var smcAvailable = false
-    /// Per-app usage, busiest first, and what the advisor makes of it.
+    /// Per-app usage, busiest first.
     public private(set) var apps: [AppUsage] = []
-    public private(set) var advice: [Advice] = []
 
     /// True while the popover shows the process list: processes are then
     /// read every tick instead of every `backgroundProcessInterval`.
@@ -27,10 +26,6 @@ public final class SystemMonitor {
     /// Reads processes through the root helper; set while the helper is ready.
     @ObservationIgnored public var processSource: (@Sendable () -> [ProcessRaw]?)?
     @ObservationIgnored public var backgroundProcessInterval: TimeInterval = 10
-    /// Applied from the next process sample; history the rules keep survives.
-    @ObservationIgnored public var adviceThresholds = ResourceAdvisor.Thresholds() {
-        didSet { advisor.thresholds = adviceThresholds }
-    }
 
     public private(set) var cpuHistory = History()
     public private(set) var memoryHistory = History()
@@ -52,7 +47,6 @@ public final class SystemMonitor {
     @ObservationIgnored private let diskSampler = DiskSampler()
     @ObservationIgnored private let networkSampler = NetworkSampler()
     @ObservationIgnored private let processSampler = ProcessSampler()
-    @ObservationIgnored private var advisor = ResourceAdvisor()
     @ObservationIgnored private var lastProcessSample = Date.distantPast
     @ObservationIgnored private var smc: SMC?
     @ObservationIgnored private var temperatureReader: TemperatureReader?
@@ -121,7 +115,6 @@ public final class SystemMonitor {
                 if let apps {
                     self.apps = apps
                     self.processesIncludeSystem = rooted != nil
-                    self.advice = self.advisor.update(apps: apps, memory: memory, now: now)
                 }
                 self.cpuHistory.append(cpu.total)
                 self.memoryHistory.append(memory.usedFraction)
