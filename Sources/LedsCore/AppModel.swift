@@ -35,7 +35,7 @@ public final class AppModel {
     // plugin that `@State` needs on the macOS 27 SDK.
     public var showCleanupInPopover = false
     /// Top consumers list: false sorts by CPU, true by memory.
-    public var sortProcessesByMemory = false
+    public var sortProcessesByMemory = true
     public var settingsTab: SettingsTab = .general
     public private(set) var launchAtLogin = SystemHooks.loginItem.isEnabled()
     public var launchAtLoginError: String?

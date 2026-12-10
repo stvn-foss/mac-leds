@@ -11,10 +11,10 @@ struct ProcessesSection: View {
         let byMemory = model.sortProcessesByMemory
         let top = Array((byMemory ? monitor.apps.sorted { $0.footprint > $1.footprint } : monitor.apps).prefix(5))
         SectionCard(title: "Top consumers", symbol: "list.number") {
-            Button(byMemory ? "By memory" : "By CPU") { model.sortProcessesByMemory.toggle() }
-                .buttonStyle(.borderless)
-                .font(.system(size: 10))
-                .help("Switch between sorting by CPU and by memory")
+            HStack(spacing: 6) {
+                sortButton("CPU", symbol: "arrow.up.arrow.down", active: !byMemory) { model.sortProcessesByMemory = false }
+                sortButton("Memory", symbol: "arrow.up.arrow.down", active: byMemory) { model.sortProcessesByMemory = true }
+            }
         } content: {
             ForEach(monitor.advice) { AdviceRow(advice: $0, bundlePath: bundlePath(of: $0.app)) }
             if top.isEmpty {
@@ -28,15 +28,10 @@ struct ProcessesSection: View {
                     }
                     Spacer(minLength: 4)
                     Text("\(Int(app.cpuPercent.rounded()))%").frame(width: 40, alignment: .trailing)
-                    Text(Format.memory(app.footprint)).frame(width: 56, alignment: .trailing)
+                    Text(memoryPercent(app.footprint, of: monitor.memory.total)).frame(width: 56, alignment: .trailing)
                 }
                 .font(.system(size: 10.5).monospacedDigit())
-                .help("\(app.name): \(app.processCount) process(es), disk \(Format.rate(app.diskRate))")
-            }
-            if !monitor.processesIncludeSystem && !top.isEmpty {
-                Text("System processes are hidden. Install the helper (Settings › General) to include them.")
-                    .font(.system(size: 9.5)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .help("\(app.name): \(app.processCount) process(es), memory \(Format.memory(app.footprint)), disk \(Format.rate(app.diskRate))")
             }
             Button("Open Activity Monitor") {
                 NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app"))
@@ -46,6 +41,19 @@ struct ProcessesSection: View {
         }
         .onAppear { model.monitor.detailedProcesses = true }
         .onDisappear { model.monitor.detailedProcesses = false }
+    }
+
+    private func sortButton(_ title: String, symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(title, systemImage: symbol) }
+            .buttonStyle(.borderless)
+            .font(.system(size: 10, weight: active ? .semibold : .regular))
+            .foregroundStyle(active ? Color.accentColor : .secondary)
+            .help("Sort by \(title.lowercased())")
+    }
+
+    private func memoryPercent(_ footprint: some BinaryInteger, of total: some BinaryInteger) -> String {
+        guard total > 0 else { return "–" }
+        return String(format: "%.1f%%", Double(footprint) / Double(total) * 100)
     }
 
     private func bundlePath(of name: String?) -> String? {
