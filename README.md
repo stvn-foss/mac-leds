@@ -98,3 +98,13 @@ Dumps fans, temperature groups and every sensor.
 | Trash size shows "via Finder" | Expected without Full Disk Access; cleaning still works and macOS asks once for Finder automation permission |
 | Helper logs | `/var/log/com.leds.helper.log` |
 | Remove helper manually | `sudo launchctl bootout system/com.leds.helper && sudo rm /Library/LaunchDaemons/com.leds.helper.plist /Library/PrivilegedHelperTools/com.leds.helper` |
+
+## License
+
+Leds is **source-available** under the [PolyForm Shield License 1.0.0](LICENSE). It is not OSI-approved open source.
+
+- Allowed: personal use, and internal use within an organization.
+- Not allowed without written permission: building a competing product, or redistributing the app (modified or not).
+- Commercial license or redistribution: foss@supremetech.vn.
+
+The name, icon and logo are covered by the [trademark policy](TRADEMARKS.md).

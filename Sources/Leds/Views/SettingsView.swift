@@ -17,6 +17,7 @@ struct SettingsView: View {
                 case .cleanup: CleanupTab()
                 case .advice: AdviceTab()
                 case .sensors: SensorsTab()
+                case .about: AboutTab()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -37,6 +38,7 @@ extension SettingsTab {
         case .cleanup: "Cleanup"
         case .advice: "Advice"
         case .sensors: "Sensors"
+        case .about: "About"
         }
     }
 
@@ -48,6 +50,7 @@ extension SettingsTab {
         case .cleanup: "sparkles"
         case .advice: "lightbulb"
         case .sensors: "thermometer.medium"
+        case .about: "info.circle"
         }
     }
 }
