@@ -134,3 +134,55 @@ func runAdvisorLabelChecks() {
     }
     check("advisor: a named VM app keeps its name") { ResourceAdvisor.vmLabel("Docker") == "Docker's virtual machine" }
 }
+
+func runHelperProcessChecks() {
+    check("protocol: PROCS round-trips and takes no arguments") {
+        HelperCommand(line: HelperCommand.processes.line) == .processes && HelperCommand(line: "PROCS 1") == nil
+    }
+    check("protocol: only PROCS gets the large reply limit") {
+        HelperConstants.replyLimit(for: .processes) > 1 << 20 && HelperConstants.replyLimit(for: .ping) == 512
+    }
+    check("engine: PROCS answers with the processes as JSON") {
+        let engine = HelperEngine(hardware: SimulatedFans()) { 0 }
+        let list = [proc(1, "/usr/sbin/a b", cpu: 5, mem: 7), proc(2, "/x/Y.app/Contents/MacOS/Y", cpu: 9)]
+        engine.readProcesses = { list }
+        let reply = engine.execute(.processes)
+        let decoded = try? JSONDecoder().decode([ProcessRaw].self, from: Data(reply.utf8.dropFirst(3)))
+        return reply.hasPrefix("OK [") && decoded == list && !reply.contains("\n")
+    }
+    check("sampler: a list from the helper replaces the local read") {
+        var localReads = 0
+        let s = ProcessSampler(reader: { localReads += 1; return [] }, clock: { 1 })
+        let apps = s.sample(processes: [proc(1, "/usr/libexec/WindowServer", cpu: 0)])
+        return localReads == 0 && apps.map(\.name) == ["WindowServer"]
+    }
+    check("socket: readLine reassembles a line far larger than one read") {
+        var fds: [Int32] = [0, 0]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else { return false }
+        defer { close(fds[0]) }
+        let payload = String(repeating: "x", count: 300_000)
+        let writer = Thread {
+            let bytes = Array((payload + "\n").utf8)
+            var sent = 0
+            while sent < bytes.count {
+                let n = bytes.withUnsafeBufferPointer { write(fds[1], $0.baseAddress! + sent, $0.count - sent) }
+                if n <= 0 { break }
+                sent += n
+            }
+            close(fds[1])
+        }
+        writer.start()
+        return HelperSocket.readLine(fds[0], limit: 1 << 20) == payload
+    }
+}
+
+/// Runs against the scratch daemon started by runHelperDaemonChecks.
+func runDaemonProcessChecks(socket path: String) {
+    setenv("LEDS_HELPER_SOCKET", path, 1)
+    defer { unsetenv("LEDS_HELPER_SOCKET") }
+    let list = HelperManager.processes()
+    check("helper: daemon sends the full process list in one reply") {
+        guard let list else { return false }
+        return list.count > 10 && list.contains { $0.pid == getpid() }
+    }
+}

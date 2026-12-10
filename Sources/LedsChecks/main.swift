@@ -402,6 +402,7 @@ runHelperDaemonChecks()
 runProcessChecks()
 runAdvisorChecks()
 runAdvisorLabelChecks()
+runHelperProcessChecks()
 
 print("\n\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

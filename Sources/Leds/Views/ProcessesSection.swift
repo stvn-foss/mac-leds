@@ -33,6 +33,11 @@ struct ProcessesSection: View {
                 .font(.system(size: 10.5).monospacedDigit())
                 .help("\(app.name): \(app.processCount) process(es), disk \(Format.rate(app.diskRate))")
             }
+            if !monitor.processesIncludeSystem && !top.isEmpty {
+                Text("System processes are hidden. Install the helper (Settings › General) to include them.")
+                    .font(.system(size: 9.5)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Button("Open Activity Monitor") {
                 NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app"))
             }

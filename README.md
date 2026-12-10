@@ -35,7 +35,7 @@ Fan control and automatic RAM cleanup need root. Settings → General → **Inst
 - `/Library/PrivilegedHelperTools/com.leds.helper` (the bundled `LedsHelper`)
 - `/Library/LaunchDaemons/com.leds.helper.plist`
 
-The daemon listens on `/var/run/com.leds.helper.sock` (mode `0600`, owned by the installing user), checks the peer UID per connection, and accepts only `PING`, `FAN_SET <id> <rpm>`, `FAN_AUTO <id>`, `FAN_AUTO_ALL`, `PURGE`. RPM is clamped to the firmware min/max; a fan whose min/max cannot be read is refused. Connections are served concurrently (up to 8; more get `ERR busy`), so `PING` answers during a slow fan set or purge, and only one `PURGE` runs at a time.
+The daemon listens on `/var/run/com.leds.helper.sock` (mode `0600`, owned by the installing user), checks the peer UID per connection, and accepts only `PING`, `FAN_SET <id> <rpm>`, `FAN_AUTO <id>`, `FAN_AUTO_ALL`, `PURGE`, `PROCS`. `PROCS` returns every process's CPU time, memory footprint and disk bytes as one JSON line, so the app can include other users' processes (WindowServer, kernel_task) in Top consumers; it is read-only and takes no arguments. RPM is clamped to the firmware min/max; a fan whose min/max cannot be read is refused. Connections are served concurrently (up to 8; more get `ERR busy`), so `PING` answers during a slow fan set or purge, and only one `PURGE` runs at a time.
 
 Fan safety:
 

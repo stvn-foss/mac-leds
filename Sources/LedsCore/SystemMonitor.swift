@@ -21,6 +21,11 @@ public final class SystemMonitor {
     /// True while the popover shows the process list: processes are then
     /// read every tick instead of every `backgroundProcessInterval`.
     public var detailedProcesses = false
+    /// True when the last process list came from the root helper and so
+    /// includes other users' processes.
+    public private(set) var processesIncludeSystem = false
+    /// Reads processes through the root helper; set while the helper is ready.
+    @ObservationIgnored public var processSource: (@Sendable () -> [ProcessRaw]?)?
     @ObservationIgnored public var backgroundProcessInterval: TimeInterval = 10
     /// Applied from the next process sample; history the rules keep survives.
     @ObservationIgnored public var adviceThresholds = ResourceAdvisor.Thresholds() {
@@ -95,6 +100,7 @@ public final class SystemMonitor {
         let readProcesses = detailedProcesses || now.timeIntervalSince(lastProcessSample) >= backgroundProcessInterval
         if readProcesses { lastProcessSample = now }
         let processSampler = processSampler
+        let processSource = processSource
         queue.async { [weak self] in
             let cpu = cpuSampler.sample()
             let memory = memorySampler.sample()
@@ -102,7 +108,8 @@ public final class SystemMonitor {
             let network = networkSampler.sample()
             let temps = reader?.read(includeAllSensors: includeAll) ?? TemperatureReading()
             let fans = fanSource?() ?? smc?.fans() ?? []
-            let apps = readProcesses ? processSampler.sample() : nil
+            let rooted = readProcesses ? processSource?() : nil
+            let apps = readProcesses ? processSampler.sample(processes: rooted) : nil
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.cpu = cpu
@@ -113,6 +120,7 @@ public final class SystemMonitor {
                 self.fans = fans
                 if let apps {
                     self.apps = apps
+                    self.processesIncludeSystem = rooted != nil
                     self.advice = self.advisor.update(apps: apps, memory: memory, now: now)
                 }
                 self.cpuHistory.append(cpu.total)

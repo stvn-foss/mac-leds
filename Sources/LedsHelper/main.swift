@@ -142,7 +142,13 @@ final class Daemon {
 
     private func reply(_ client: Int32, _ text: String) {
         let data = Array((text + "\n").utf8)
-        _ = data.withUnsafeBufferPointer { write(client, $0.baseAddress, $0.count) }
+        // A PROCS reply is tens of KB; a stream socket may take it in pieces.
+        var sent = 0
+        while sent < data.count {
+            let n = data.withUnsafeBufferPointer { write(client, $0.baseAddress! + sent, $0.count - sent) }
+            if n <= 0 { return }
+            sent += n
+        }
     }
 
     /// Hands fans back to the firmware if the app vanished while they were forced.

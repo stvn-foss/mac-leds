@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// One process as read from libproc, before any deltas.
-public struct ProcessRaw: Equatable, Sendable {
+public struct ProcessRaw: Equatable, Sendable, Codable {
     public var pid: Int32
     /// Start time (µs since epoch). With the pid it forms the key, so a
     /// reused pid never inherits another process's CPU counter.
@@ -124,9 +124,11 @@ public final class ProcessSampler: @unchecked Sendable {
 
     /// Apps sorted by CPU. The first call has no baseline, so CPU and disk
     /// rates read zero until the second.
-    public func sample() -> [AppUsage] {
+    /// - Parameter processes: a list read elsewhere (the root helper); nil
+    ///   reads locally. Both report the same units, so sources may alternate.
+    public func sample(processes: [ProcessRaw]? = nil) -> [AppUsage] {
         let now = clock()
-        let current = reader()
+        let current = processes ?? reader()
         defer { previous = current; previousTime = now }
         guard previousTime > 0, now > previousTime else {
             return ProcessGrouping.usage(current: current, previous: [], elapsedNs: 1)
@@ -141,7 +143,7 @@ public final class ProcessSampler: @unchecked Sendable {
         return (info.numer, max(info.denom, 1))
     }()
 
-    static func readAll() -> [ProcessRaw] {
+    public static func readAll() -> [ProcessRaw] {
         let capacity = Int(proc_listallpids(nil, 0)) + 64
         guard capacity > 64 else { return [] }
         var pids = [Int32](repeating: 0, count: capacity)

@@ -30,6 +30,8 @@ public final class HelperEngine: @unchecked Sendable {
     private let hardwareLock = NSLock()
     private let purgeLock = NSLock()
     private var lastContact: Date
+    /// Replaced by the checks with a fixed list.
+    public var readProcesses: () -> [ProcessRaw] = ProcessSampler.readAll
     /// Persisted through `persistForced` so a restarted daemon still knows
     /// the fans it left forced and the watchdog can hand them back.
     private var forcedByUs: Bool {
@@ -65,6 +67,10 @@ public final class HelperEngine: @unchecked Sendable {
             switch command {
             case .ping:
                 return "OK \(HelperConstants.version)"
+            case .processes:
+                // Reads libproc only: no lock, so it never waits behind fans or purge.
+                let json = try JSONEncoder().encode(readProcesses())
+                return "OK " + String(decoding: json, as: UTF8.self)
             case .purge:
                 guard purgeLock.try() else { return "ERR purge already running" }
                 defer { purgeLock.unlock() }

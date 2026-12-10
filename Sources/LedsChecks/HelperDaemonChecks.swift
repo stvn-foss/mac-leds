@@ -124,6 +124,7 @@ func runHelperDaemonChecks() {
         return
     }
     check("helper: daemon answers PING with its version") { socketRequest(path, "PING\n") == "OK \(HelperConstants.version)" }
+    runDaemonProcessChecks(socket: path)
     check("helper: daemon rejects an unknown command") { socketRequest(path, "RM -rf /\n") == "ERR bad command" }
     check("helper: daemon rejects an empty request") { socketRequest(path, nil) == "ERR bad command" }
     check("helper: daemon reports fan writes it cannot make") {

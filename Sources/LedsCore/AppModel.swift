@@ -76,6 +76,10 @@ public final class AppModel {
         monitor.includeAllSensors = preferences.monitorAllSensors
         let thresholds = preferences.adviceThresholds
         if monitor.adviceThresholds != thresholds { monitor.adviceThresholds = thresholds }
+        let viaHelper = helper.isReady
+        if viaHelper != (monitor.processSource != nil) {
+            monitor.processSource = viaHelper ? HelperManager.processes : nil
+        }
         guard appliedInterval != preferences.refreshInterval else { return }
         appliedInterval = preferences.refreshInterval
         monitor.start(interval: preferences.refreshInterval)

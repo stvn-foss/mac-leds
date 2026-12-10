@@ -33,7 +33,7 @@ public enum HelperSocket {
         guard writeBytes(fd, line) == line.count else {
             throw HelperError.io("write errno \(errno)")
         }
-        guard let reply = readLine(fd, limit: 512)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+        guard let reply = readLine(fd, limit: HelperConstants.replyLimit(for: command))?.trimmingCharacters(in: .whitespacesAndNewlines) else {
             throw HelperError.io("no reply")
         }
         guard reply.hasPrefix("OK") else {
@@ -65,7 +65,7 @@ extension HelperSocket {
     /// than `limit` bytes; a final line without a newline is accepted.
     public static func readLine(_ fd: Int32, limit: Int) -> String? {
         var line: [UInt8] = []
-        var chunk = [UInt8](repeating: 0, count: 128)
+        var chunk = [UInt8](repeating: 0, count: limit > 4096 ? 65536 : 128)
         while line.count <= limit {
             let n = read(fd, &chunk, chunk.count)
             if n < 0 { return nil }
@@ -86,6 +86,14 @@ extension HelperSocket {
 @MainActor
 @Observable
 public final class HelperManager {
+    /// Root-read process list, or nil when the helper cannot answer (not
+    /// installed, an older version without PROCS, or a malformed reply).
+    nonisolated public static let processes: @Sendable () -> [ProcessRaw]? = {
+        guard let reply = try? HelperSocket.send(.processes, timeout: 2), reply.hasPrefix("OK ") else { return nil }
+        return try? JSONDecoder().decode([ProcessRaw].self, from: Data(reply.utf8.dropFirst(3)))
+    }
+
+
     public private(set) var state: HelperState = .unknown
     public private(set) var busy = false
     public var lastError: String?
