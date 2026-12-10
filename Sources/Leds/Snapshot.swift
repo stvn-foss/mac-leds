@@ -33,7 +33,7 @@ enum Snapshot {
             for tab in tabs {
                 model.settingsTab = tab
                 try? await Task.sleep(for: .seconds(tab == .sensors ? 3 : 0.3))
-                render(SettingsView().environment(model), size: NSSize(width: 460, height: 420), appearance: .aqua, to: dir.appending(path: "settings-\(tab.rawValue).png"))
+                render(SettingsView().environment(model), size: NSSize(width: 460, height: 560), appearance: .aqua, to: dir.appending(path: "settings-\(tab.rawValue).png"))
             }
             NSApp.terminate(nil)
         }
