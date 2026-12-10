@@ -15,7 +15,6 @@ struct SettingsView: View {
                 case .menuBar: MenuBarTab()
                 case .fans: FansTab()
                 case .cleanup: CleanupTab()
-                case .advice: AdviceTab()
                 case .sensors: SensorsTab()
                 case .about: AboutTab()
                 }
@@ -36,7 +35,6 @@ extension SettingsTab {
         case .menuBar: "Menu Bar"
         case .fans: "Fans"
         case .cleanup: "Cleanup"
-        case .advice: "Advice"
         case .sensors: "Sensors"
         case .about: "About"
         }
@@ -48,7 +46,6 @@ extension SettingsTab {
         case .menuBar: "menubar.rectangle"
         case .fans: "fan"
         case .cleanup: "sparkles"
-        case .advice: "lightbulb"
         case .sensors: "thermometer.medium"
         case .about: "info.circle"
         }

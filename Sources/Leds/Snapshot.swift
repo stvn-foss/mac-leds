@@ -29,7 +29,7 @@ enum Snapshot {
             render(PopoverView().environment(model), size: nil, appearance: .aqua, to: dir.appending(path: "popover-cleanup.png"))
             model.showCleanupInPopover = false
             render(MenuBarLabel(model: model).padding(4), size: nil, appearance: .aqua, to: dir.appending(path: "menubar.png"))
-            let tabs: [SettingsTab] = [.general, .menuBar, .fans, .cleanup, .advice, .sensors, .about]
+            let tabs: [SettingsTab] = [.general, .menuBar, .fans, .cleanup, .sensors, .about]
             for tab in tabs {
                 model.settingsTab = tab
                 try? await Task.sleep(for: .seconds(tab == .sensors ? 3 : 0.3))

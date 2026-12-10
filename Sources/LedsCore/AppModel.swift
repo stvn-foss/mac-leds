@@ -3,7 +3,7 @@ import Observation
 import ServiceManagement
 
 public enum SettingsTab: String, Hashable, Sendable, CaseIterable {
-    case general, menuBar, fans, cleanup, advice, sensors, about
+    case general, menuBar, fans, cleanup, sensors, about
 }
 
 public struct AutomationEvent: Identifiable, Equatable {
