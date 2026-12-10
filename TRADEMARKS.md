@@ -8,7 +8,7 @@ A fork or modified version of Leds must:
 
 - use a different name,
 - use a different icon and logo,
-- use a different bundle identifier (not `com.leds.app`),
+- use a different bundle identifier (not `stvn.foss.leds`),
 - not present itself as the official Leds app or as endorsed by STVN FOSS.
 
 ## Permission

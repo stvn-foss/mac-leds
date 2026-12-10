@@ -96,7 +96,7 @@ public final class DiskCleaner {
     public nonisolated static func delete(_ category: CleanupCategory) -> (bytes: Int64, failed: Int) {
         if category == .docker { return DockerCLI.prune() }
         // Never remove this app's own cache folder while it is running.
-        let own: Set<String> = [Bundle.main.bundleIdentifier ?? "com.leds.app"]
+        let own: Set<String> = [Bundle.main.bundleIdentifier ?? "stvn.foss.leds"]
         let r = FileCleanup.removeContents(of: category.directories, minimumAge: category.minimumAge, excluding: own)
         return (r.bytes, r.failed)
     }
