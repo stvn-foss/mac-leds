@@ -387,8 +387,8 @@ func runDiskCleanerChecks() {
             defer { SystemHooks.pnpmCandidates = nil }
             return withEnv(["LEDS_CLEANUP_ROOT": nil, "FAKE_PNPM_STORE": pnpm.store.path]) {
                 // An age is ignored: pnpm decides what is unreferenced.
-                let scan = DiskCleaner.measure(.pnpm, minimumAge: 30 * 86_400)
-                let removed = DiskCleaner.delete(.pnpm, minimumAge: 30 * 86_400)
+                let scan = DiskCleaner.measure(.pnpm, minimumAge: .month)
+                let removed = DiskCleaner.delete(.pnpm, minimumAge: .month)
                 return scan.installed && scan.items == 1 && removed.bytes == scan.bytes && removed.failed == 0
                     && FileManager.default.fileExists(atPath: pnpm.project.path)
             }
