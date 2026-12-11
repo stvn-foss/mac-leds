@@ -388,6 +388,8 @@ struct DiskCleanupPanel: View {
     private func sizeText(_ scan: CategoryScan?, category: CleanupCategory) -> String {
         if model.diskCleaner.scanning && scan == nil { return "Scanning…" }
         guard let scan else { return "—" }
+        // The tool decides what goes; the freed size shows after a clean.
+        if !scan.sized { return "Unknown" }
         if !scan.readable && scan.bytes == 0 {
             switch category {
             case .trash: return "via Finder"

@@ -182,7 +182,7 @@ public enum DockerCLI {
 /// one that knows which of its files are still in use, so the store is
 /// pruned through `pnpm store prune`, never by deleting files here.
 ///
-/// Prune (pnpm 9 and 10) unlinks every file directly under `files/<xx>/`
+/// Before 11.28.9, prune unlinks every file directly under `files/<xx>/`
 /// whose link count is 1, then drops the index entries and metadata caches
 /// of what it removed. On APFS pnpm clones files into projects instead of
 /// hard-linking them (copy-on-write), so a package a project still uses has
@@ -190,6 +190,11 @@ public enum DockerCLI {
 /// and the next install downloads it again. A clone shares its blocks with
 /// the store file, so removing that file frees nothing; sizes here count
 /// only the blocks a file does not share.
+///
+/// From 11.28.9 prune also keeps every file that a registered project's
+/// lockfile uses, read from pnpm's own store index, and removes more (the
+/// global virtual store, cached clones, stale downloads). The app cannot
+/// read those records, so it shows no size and reports what a clean freed.
 public enum PnpmCLI {
     public static var executable: URL? {
         // Never touch a real pnpm store while tests redirect cleanup.
@@ -225,6 +230,7 @@ public enum PnpmCLI {
     public static func measure() -> CategoryScan {
         guard let pnpm = executable else { return CategoryScan(bytes: 0, items: 0, readable: false, installed: false) }
         guard let store = storePath(pnpm) else { return CategoryScan(bytes: 0, items: 0, readable: false, installed: true) }
+        guard prunesByLinkCount(pnpm) else { return CategoryScan(bytes: 0, items: 0, readable: true, installed: true, sized: false) }
         let u = unreferenced(in: store.appending(path: "files"))
         return CategoryScan(bytes: u.bytes, items: u.items, readable: true, installed: true)
     }
@@ -256,6 +262,41 @@ public enum PnpmCLI {
     }
 
     static let storeCache = LockedCache<String, URL>()
+
+    /// The first release whose prune keeps files that projects use.
+    static let tracksProjects = [11, 28, 9]
+
+    /// True when this pnpm prunes by link count alone, so the app can size
+    /// what it would remove. A version that cannot be read counts as newer:
+    /// showing no size beats showing a wrong one.
+    static func prunesByLinkCount(_ pnpm: URL) -> Bool {
+        guard let version = version(pnpm) else { return false }
+        return version.lexicographicallyPrecedes(tracksProjects)
+    }
+
+    /// `pnpm --version` as [major, minor, patch]; nil when the CLI fails or
+    /// prints something else. Remembered until the CLI file changes (an
+    /// upgrade replaces it).
+    static func version(_ pnpm: URL) -> [Int]? {
+        let target = pnpm.resolvingSymlinksInPath()
+        let modified = (try? target.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        let key = "\(target.path)|\(modified?.timeIntervalSince1970 ?? 0)"
+        if let cached = versionCache.value(key) { return cached }
+        guard let output = run(pnpm, ["--version"]) else { return nil }
+        let parsed = parseVersion(output)
+        versionCache.set(key, parsed)
+        return parsed
+    }
+
+    static let versionCache = LockedCache<String, [Int]>()
+
+    /// "11.28.9", "12.0.0-rc.1" or "10.24.0\n" to three numbers; nil otherwise.
+    static func parseVersion(_ text: String) -> [Int]? {
+        let core = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "-", maxSplits: 1).first ?? ""
+        let parts = core.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
+        guard parts.count == 3, parts.allSatisfy({ ($0 ?? -1) >= 0 }) else { return nil }
+        return parts.compactMap { $0 }
+    }
 
     /// The files prune removes: those directly under `files/<xx>/` with a
     /// single link, skipping the `.json` index files pnpm keeps there. A

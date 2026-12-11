@@ -71,7 +71,8 @@ func withFake<T>(_ script: URL, _ vars: [String: String], _ body: () -> T) -> T 
 /// under `files/<xx>/` whose link count is 1.
 /// FAKE_PNPM_STORE is what `store path` prints; FAKE_PNPM_EXIT,
 /// FAKE_PNPM_PRUNE_EXIT, FAKE_PNPM_SLEEP (store path) and
-/// FAKE_PNPM_PRUNE_SLEEP simulate failures and slow runs. Each `store path`
+/// FAKE_PNPM_PRUNE_SLEEP simulate failures and slow runs; FAKE_PNPM_VERSION
+/// is what `--version` prints (10.24.0 by default, each call logged to `versions`). Each `store path`
 /// call is logged to `asked`; `env` holds the environment it ran with.
 func fakePnpm() -> (script: URL, store: URL, project: URL, asked: URL, env: URL) {
     let fm = FileManager.default
@@ -100,6 +101,9 @@ func fakePnpm() -> (script: URL, store: URL, project: URL, asked: URL, env: URL)
     #!/bin/sh
     \(fakeEnvLine)
     case "$1 $2" in
+      "--version ")
+        echo version >> "\(dir.path)/versions"
+        printf '%s\\n' "${FAKE_PNPM_VERSION-10.24.0}" ;;
       "store path")
         echo asked >> "\(asked.path)"; env > "\(env.path)"
         [ -n "$FAKE_PNPM_SLEEP" ] && sleep "$FAKE_PNPM_SLEEP"
@@ -194,12 +198,14 @@ func runDiskCleanerChecks() {
     func withPnpm<T>(_ body: ((script: URL, store: URL, project: URL, asked: URL, env: URL)) -> T) -> T {
         let pnpm = fakePnpm()
         PnpmCLI.storeCache.removeAll()
+        PnpmCLI.versionCache.removeAll()
         SystemHooks.pnpmCandidates = [pnpm.script.path]
         defer {
             SystemHooks.pnpmCandidates = nil
             SystemHooks.pnpmTimeout = 30
             SystemHooks.volumeAvailable = realVolume
             PnpmCLI.storeCache.removeAll()
+            PnpmCLI.versionCache.removeAll()
             try? FileManager.default.removeItem(at: pnpm.script.deletingLastPathComponent())
         }
         return body(pnpm)
@@ -338,6 +344,51 @@ func runDiskCleanerChecks() {
                     && !FileManager.default.fileExists(atPath: pnpm.store.appending(path: "files/00/orphan").path)
             }
             return slowPath && slowPrune
+        }
+    }
+    check("pnpm reads versions as three numbers") {
+        PnpmCLI.parseVersion("10.24.0\n") == [10, 24, 0] && PnpmCLI.parseVersion("12.0.0-rc.1") == [12, 0, 0]
+            && PnpmCLI.parseVersion("") == nil && PnpmCLI.parseVersion("11.28") == nil
+            && PnpmCLI.parseVersion("11..9") == nil && PnpmCLI.parseVersion("v11.2.3") == nil
+            && PnpmCLI.parseVersion("1.2.-3") == nil
+    }
+    check("pnpm is sized only before 11.28.9, when prune went by link count alone") {
+        withPnpm { pnpm in
+            let unsized = CategoryScan(bytes: 0, items: 0, readable: true, installed: true, sized: false)
+            func scan(_ version: String) -> CategoryScan {
+                PnpmCLI.versionCache.removeAll()
+                return withFake(pnpm.script, ["FAKE_PNPM_STORE": pnpm.store.path, "FAKE_PNPM_VERSION": version]) { PnpmCLI.measure() }
+            }
+            let old = scan("11.28.8"), first = scan("11.28.9"), newer = scan("12.29.0"), odd = scan("next")
+            // An unreadable --version counts as newer too.
+            PnpmCLI.versionCache.removeAll()
+            let failing = withFake(pnpm.script, ["FAKE_PNPM_STORE": pnpm.store.path, "FAKE_PNPM_VERSION": "9.0.0"]) {
+                PnpmCLI.prunesByLinkCount(URL(fileURLWithPath: "/nonexistent/pnpm"))
+            }
+            return old.sized && old.items == 2 && first == unsized && newer == unsized && odd == unsized && !failing
+        }
+    }
+    check("pnpm from 11.28.9 still prunes and reports the freed space") {
+        withPnpm { pnpm in
+            withFake(pnpm.script, ["FAKE_PNPM_STORE": pnpm.store.path, "FAKE_PNPM_VERSION": "12.29.0"]) {
+                SystemHooks.volumeAvailable = scriptedVolume([1_000, 9_000])
+                return PnpmCLI.prune() == (8_000, 0)
+            }
+        }
+    }
+    check("pnpm asks for its version once until the CLI changes") {
+        withPnpm { pnpm in
+            withFake(pnpm.script, ["FAKE_PNPM_STORE": pnpm.store.path]) {
+                let log = pnpm.script.deletingLastPathComponent().appending(path: "versions")
+                func asked() -> Int { (try? String(contentsOf: log, encoding: .utf8))?.split(separator: "\n").count ?? 0 }
+                _ = PnpmCLI.measure()
+                _ = PnpmCLI.measure()
+                let once = asked()
+                // An upgrade replaces the CLI file.
+                try? FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-60)], ofItemAtPath: pnpm.script.path)
+                _ = PnpmCLI.measure()
+                return once == 1 && asked() == 2
+            }
         }
     }
     check("pnpm counts the allocated size where the volume reports no unshared size") {

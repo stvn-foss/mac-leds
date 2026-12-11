@@ -33,7 +33,7 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Hashable {
         case .simulator: return "CoreSimulator caches"
         case .docker: return "Build cache and dangling images; containers and volumes are kept"
         case .npm: return "~/.npm/_cacache"
-        case .pnpm: return "Store files no project hard-links; later installs download them again"
+        case .pnpm: return "Store files pnpm store prune finds unused; later installs download them again"
         case .gradle: return "~/.gradle/caches"
         case .trash: return "Items in the Trash"
         }
@@ -128,12 +128,17 @@ public struct CategoryScan: Equatable {
     public var readable: Bool
     /// False when the tool is absent: none of its folders exist, or no Docker or pnpm CLI.
     public var installed: Bool = true
+    /// False when the tool decides what to remove from records the app cannot
+    /// read (pnpm 11.28.9 and later), so bytes and items stay 0 until a clean
+    /// reports what it freed.
+    public var sized: Bool = true
 
-    public init(bytes: Int64, items: Int, readable: Bool, installed: Bool = true) {
+    public init(bytes: Int64, items: Int, readable: Bool, installed: Bool = true, sized: Bool = true) {
         self.bytes = bytes
         self.items = items
         self.readable = readable
         self.installed = installed
+        self.sized = sized
     }
 }
 
