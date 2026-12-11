@@ -390,14 +390,7 @@ struct DiskCleanupPanel: View {
         guard let scan else { return "—" }
         // The tool decides what goes; the freed size shows after a clean.
         if !scan.sized { return "Unknown" }
-        if !scan.readable && scan.bytes == 0 {
-            switch category {
-            case .trash: return "via Finder"
-            case .docker: return "Not running"
-            case .pnpm: return "No store"
-            default: return "No access"
-            }
-        }
+        if !scan.readable && scan.bytes == 0 { return category.backend.unreadableText }
         return Format.file(scan.bytes)
     }
 }
