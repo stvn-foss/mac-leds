@@ -38,10 +38,12 @@ struct MenuBarSnapshot: Equatable {
 /// Menu bar status item content. MenuBarExtra labels only render plain
 /// Text/Image, so the multi-column layout is drawn into a template image
 /// that macOS tints for light/dark menu bars.
-struct MenuBarLabel: View {
+public struct MenuBarLabel: View {
     let model: AppModel
 
-    var body: some View {
+    public init(model: AppModel) { self.model = model }
+
+    public var body: some View {
         let snapshot = MenuBarSnapshot(model: model)
         if snapshot.isEmpty {
             Image(systemName: "gauge.with.dots.needle.50percent")

@@ -1,5 +1,6 @@
 import AppKit
 import LedsCore
+@testable import LedsUI
 import SwiftUI
 
 /// `Leds --uitest` shows the real dropdown and Settings views in windows and
