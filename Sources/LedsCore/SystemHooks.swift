@@ -42,7 +42,7 @@ public struct LoginItemControl: Sendable {
 }
 
 /// Effects outside the app (admin prompts, Finder, login items, the Docker
-/// CLI, the bundled helper). LedsChecks swaps these for recording fakes so
+/// CLI, the bundled helper). The tests swap these for recording fakes so
 /// the services that call them run without touching the Mac.
 public enum SystemHooks {
     nonisolated(unsafe) public static var appleScript: (String) async -> ScriptResult? = { await AppleScript.execute($0) }

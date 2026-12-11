@@ -122,27 +122,34 @@ Symbolic links are deleted, never followed. Automatic disk cleanup runs at most 
 
 ## Verify
 
-```bash
-swift run LedsChecks
-```
+Tests live in `Tests/` and need only the Command Line Tools (Swift 6+), not Xcode.
 
-309 checks: everything in LedsCore (helper protocol and engine, SMC and HID decoding through injected fakes, fans, samplers, preferences, cleanup, the helper client, fan and memory controllers, and AppModel automation against an in-process fake helper), plus the LedsHelper daemon run as a child process on a scratch socket. None of them touch the installed helper, your settings, login items or the Trash.
-
-`scripts/coverage.sh [paths…]` runs the checks with coverage and prints an llvm-cov report (default: `Sources/LedsCore`).
-
-End-to-end self-test of the app's own action paths (needs the helper installed; quit the running Leds first). It runs fan Boost/Max/Auto against the real fans, Free up RAM, automatic RAM cleanup, automatic disk cleanup against a scratch folder, and launch-at-login register/restore, then puts your settings back:
+| Command | Runs | Needs |
+|---|---|---|
+| `scripts/test.sh` | `Tests/LedsCoreTests` through `swift test` (Swift Testing) | Nothing else; headless, CI-safe |
+| `scripts/uitest.sh` | `Tests/LedsUITests`: `--uitest`, then `--selftest`, against the fake system | A logged-in GUI session |
 
 ```bash
-mkdir -p /tmp/leds-scratch/Library/Caches/demo && head -c 100000 /dev/zero > /tmp/leds-scratch/Library/Caches/demo/blob && LEDS_CLEANUP_ROOT=/tmp/leds-scratch "dist/Mac Leds.app/Contents/MacOS/Leds" --selftest
+scripts/test.sh
 ```
 
-UI interaction test: shows the real dropdown and Settings views and presses their controls through the app's own accessibility tree (the interface VoiceOver uses): fan Auto/Boost/Max, Free up RAM, Clean disk with a category unticked, the Settings tab bar, and the Disk usage, Launch at login and auto-disk toggles. It restores every setting it flips:
+All of LedsCore (helper protocol and engine, SMC and HID decoding through injected fakes, fans, samplers, preferences, cleanup, the helper client, fan and memory controllers, and AppModel automation against an in-process fake helper), plus the LedsHelper daemon run as a child process on a scratch socket. None of them touch the installed helper, your settings, login items or the Trash. Extra arguments go to `swift test`, e.g. `scripts/test.sh --filter helperDaemon`.
+
+`scripts/test.sh` passes the toolchain's Swift Testing plugin folder to the compiler: without it SwiftPM's default build system loses the `TestingMacros` plugin on incremental builds. Plain `swift test` works only on a clean `.build`.
+
+`scripts/coverage.sh [paths…]` runs the tests with coverage and prints an llvm-cov report (default: `Sources/LedsCore`).
 
 ```bash
-LEDS_CLEANUP_ROOT=/tmp/leds-scratch dist/Mac Leds.app/Contents/MacOS/Leds --uitest
+scripts/uitest.sh
 ```
 
-`scripts/uitest.sh` seeds a scratch cleanup folder and runs `--uitest safe`, which also visits every Settings tab, the fan and custom-speed controls without the helper, and the automatic memory and per-category disk toggles. Safe mode skips the launch-at-login toggle, and Free up RAM when the helper is absent (admin prompt). With the helper installed, the fan steps still force Boost/Max on the real fans before restoring Auto.
+`LedsUITests` hosts the app's real dropdown and Settings scenes (from the `LedsUI` library) and presses their controls through its own accessibility tree (the interface VoiceOver uses): fan Auto/Boost/Max, Free up RAM, Clean disk with a category unticked, every Settings tab, and the toggles. It restores every setting it flips. `--selftest` then drives the same model calls the controls make (fan modes, Free up RAM, automation, launch at login). The script runs both against the fake system (`LEDS_FAKE_SYSTEM=1`) and a seeded scratch cleanup folder, so nothing on the Mac changes. The test code is not part of the shipped `Mac Leds.app`.
+
+To run the self-test against the real fans and the installed helper (quit the running Leds first), skip the fake system:
+
+```bash
+swift build --product LedsUITests && mkdir -p /tmp/leds-scratch/Library/Caches/demo && LEDS_CLEANUP_ROOT=/tmp/leds-scratch "$(swift build --show-bin-path)/LedsUITests" --selftest
+```
 
 ```bash
 swift run LedsHelper probe

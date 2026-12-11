@@ -57,7 +57,7 @@ func runProcessChecks() {
         return s.sample().map(\.name) == ["b", "a"]
     }
     check("live: reads own process with a footprint") {
-        ProcessSampler.read(getpid()).map { $0.footprint > 0 && $0.path.hasSuffix("LedsChecks") } ?? false
+        ProcessSampler.read(getpid()).map { $0.footprint > 0 && $0.path == ProcessInfo.processInfo.arguments[0] } ?? false
     }
     let start = Date()
     let all = ProcessSampler.readAll()

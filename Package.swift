@@ -35,11 +35,12 @@ let package = Package(
             path: "Tests/LedsUITests",
             linkerSettings: [.linkedFramework("ServiceManagement")]
         ),
-        // Command Line Tools ship neither XCTest nor the Swift Testing macro
-        // plugin, so checks run as a plain executable: `swift run LedsChecks`.
-        .executableTarget(
-            name: "LedsChecks",
-            dependencies: ["LedsCore"]
+        // Swift Testing ships with the Command Line Tools (Swift 6+), so
+        // `swift test` needs no Xcode. LedsHelper is a dependency so its
+        // binary is built next to the tests, which run it as a child process.
+        .testTarget(
+            name: "LedsCoreTests",
+            dependencies: ["LedsCore", "LedsHelper"]
         ),
     ]
 )

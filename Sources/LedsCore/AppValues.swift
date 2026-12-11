@@ -1,6 +1,6 @@
 import Foundation
 
-// Value types and pure helpers shared by the app; kept here so LedsChecks can test them.
+// Value types and pure helpers shared by the app; kept here so the tests can cover them.
 
 public struct CPUSample: Equatable {
     public init() {}
