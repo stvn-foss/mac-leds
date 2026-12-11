@@ -114,9 +114,12 @@ Without the helper, **Free up RAM** still works from the dropdown via a one-off 
 | Logs | Contents of `~/Library/Logs` |
 | Temporary files | Items in `$TMPDIR` unmodified for 3 days (the default; see below) |
 | Developer caches | Xcode DerivedData, CoreSimulator caches, `~/.npm/_cacache` |
+| pnpm | Runs `pnpm store prune`, which removes store files no project hard-links (see below) |
 | Trash | Emptied through Finder (macOS blocks direct reads of `~/.Trash` without Full Disk Access) |
 
-Settings → Cleanup → **Leave recent items alone** sets a minimum age per category (none, 3 days, 1 week, 2 weeks or 1 month) that manual and automatic cleanup both follow; sizes shown count only what is old enough. Age is the last modification of an item or of anything inside it, so a DerivedData folder built yesterday stays while one untouched for a month goes. Files that are written once and then only read (Xcode device support) age even while in use. Docker and Trash take no age.
+Settings → Cleanup → **Leave recent items alone** sets a minimum age per category (none, 3 days, 1 week, 2 weeks or 1 month) that manual and automatic cleanup both follow; sizes shown count only what is old enough. Age is the last modification of an item or of anything inside it, so a DerivedData folder built yesterday stays while one untouched for a month goes. Files that are written once and then only read (Xcode device support) age even while in use. Docker, pnpm and Trash take no age.
+
+pnpm is listed when its CLI is found in `~/Library/pnpm`, `~/.local/share/pnpm`, `~/.volta/bin`, `/opt/homebrew/bin`, `/usr/local/bin` or an nvm Node's `bin` folder (newest first, which covers corepack and `npm i -g pnpm`). Before pnpm 11.28.9, `pnpm store prune` removes every store file no project hard-links. On APFS pnpm clones files into projects (copy-on-write) instead, so those versions also remove packages that projects still use: the projects keep working and the next install downloads again. For them the size shown counts only the blocks those files do not share with a clone, which is what removing them frees; prune also clears the store's `index/` entries for removed packages, its `tmp/` folder and pnpm's metadata cache, which are not counted. From 11.28.9 prune keeps every package a project's lockfile uses, read from pnpm's own records, and removes more (the global virtual store, cached clones, stale downloads), so the size shows as Unknown. After a clean the freed figure is the change in the volume's free space, for every version.
 
 Symbolic links are deleted, never followed. Automatic disk cleanup runs at most once every 6 h when free space drops below the configured threshold and never includes Trash.
 
