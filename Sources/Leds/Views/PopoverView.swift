@@ -381,8 +381,8 @@ struct DiskCleanupPanel: View {
 
     /// The category's description plus its age limit, when one is set.
     private func detail(_ category: CleanupCategory) -> String {
-        let days = model.preferences.cleanupMinimumAgeDays[category] ?? 0
-        return days > 0 ? "\(category.detail) · unmodified for \(Format.age(days: days))" : category.detail
+        let age = model.preferences.minimumAge(for: category)
+        return age == .none ? category.detail : "\(category.detail) · unmodified for \(age.span)"
     }
 
     private func sizeText(_ scan: CategoryScan?, category: CleanupCategory) -> String {

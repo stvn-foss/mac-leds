@@ -156,8 +156,8 @@ func runAppModelChecks() {
             return withEnv(["LEDS_CLEANUP_ROOT": root.path]) {
                 let m = makeModel()
                 let p = m.preferences
-                p.cleanupMinimumAgeDays[.logs] = 14
-                p.cleanupMinimumAgeDays[.userCaches] = 14
+                p.cleanupMinimumAges[.logs] = .weeks2
+                p.cleanupMinimumAges[.userCaches] = .weeks2
                 _ = runAsync { await m.diskCleaner.scan() }
                 let counted = m.diskCleaner.scans[.userCaches]?.items
                 _ = runAsync { await m.diskCleaner.clean([.userCaches]) }

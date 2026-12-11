@@ -22,8 +22,6 @@ public final class Preferences {
     public static let autoMemoryThresholdRange: ClosedRange<Double> = 60...95
     public static let autoMemoryCooldowns: [Double] = [5, 15, 30, 60]
     public static let autoDiskThresholdRange: ClosedRange<Double> = 5...100
-    /// Days; 0 cleans everything.
-    public static let cleanupAgeDays: [Double] = [0, 3, 7, 14, 30]
 
     public var refreshInterval: Double { didSet { defaults.set(refreshInterval, forKey: "refreshInterval") } }
     /// Off by default: reading every sensor costs one IPC round trip each
@@ -57,11 +55,12 @@ public final class Preferences {
     public var autoDiskCategories: Set<CleanupCategory> {
         didSet { defaults.set(autoDiskCategories.map(\.rawValue), forKey: "autoDiskCategories") }
     }
-    /// Days an item must go unmodified before manual or automatic cleanup
-    /// removes it. Holds every category that supports an age.
-    public var cleanupMinimumAgeDays: [CleanupCategory: Double] {
+    /// How long an item must go unmodified before manual or automatic
+    /// cleanup removes it. Holds every category that supports an age;
+    /// stored as days.
+    public var cleanupMinimumAges: [CleanupCategory: CleanupAge] {
         didSet {
-            defaults.set(Dictionary(uniqueKeysWithValues: cleanupMinimumAgeDays.map { ($0.key.rawValue, $0.value) }), forKey: "cleanupMinimumAgeDays")
+            defaults.set(Dictionary(uniqueKeysWithValues: cleanupMinimumAges.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "cleanupMinimumAgeDays")
         }
     }
 
@@ -90,7 +89,6 @@ public final class Preferences {
             "autoDiskClean": false,
             "autoDiskThresholdGB": 15.0,
             "autoDiskCategories": [CleanupCategory.userCaches.rawValue, CleanupCategory.logs.rawValue, CleanupCategory.temporary.rawValue],
-            "cleanupMinimumAgeDays": Self.defaultCleanupAgeDays,
         ])
         // Snap values saved by older versions (2 s, 3 s) to the nearest option.
         refreshInterval = Self.nearest(defaults.double(forKey: "refreshInterval"), in: Self.refreshIntervals)
@@ -116,24 +114,17 @@ public final class Preferences {
         autoDiskThresholdGB = Self.clamp(defaults.double(forKey: "autoDiskThresholdGB"), to: Self.autoDiskThresholdRange)
         let raw = defaults.stringArray(forKey: "autoDiskCategories") ?? []
         autoDiskCategories = Set(raw.compactMap(CleanupCategory.init(rawValue:))).subtracting([.trash])
-        // A category missing from the stored dictionary, or holding something
-        // other than a finite number, keeps its default age.
+        // A category that is missing from the stored dictionary, or holds
+        // anything but one of the ages Settings offers, keeps its default.
         let ages = defaults.dictionary(forKey: "cleanupMinimumAgeDays") ?? [:]
-        cleanupMinimumAgeDays = Self.defaultCleanupAgeDays.reduce(into: [:]) { result, entry in
-            let stored = (ages[entry.key] as? NSNumber)?.doubleValue ?? entry.value
-            guard let category = CleanupCategory(rawValue: entry.key) else { return }
-            result[category] = Self.nearest(stored.isFinite ? stored : entry.value, in: Self.cleanupAgeDays)
-        }
+        cleanupMinimumAges = Dictionary(uniqueKeysWithValues: CleanupCategory.allCases.filter(\.supportsMinimumAge).map { category in
+            (category, (ages[category.rawValue] as? Int).flatMap(CleanupAge.init(rawValue:)) ?? category.defaultAge)
+        })
     }
 
-    /// Each category's own age (3 days for temporary files, none elsewhere).
-    static var defaultCleanupAgeDays: [String: Double] {
-        Dictionary(uniqueKeysWithValues: CleanupCategory.allCases.filter(\.supportsMinimumAge).map { ($0.rawValue, $0.minimumAge / 86_400) })
-    }
-
-    /// Seconds; 0 for categories that take no age (Docker, Trash).
-    public func minimumAge(for category: CleanupCategory) -> TimeInterval {
-        (cleanupMinimumAgeDays[category] ?? 0) * 86_400
+    /// `.none` for categories that take no age (Docker, Trash).
+    public func minimumAge(for category: CleanupCategory) -> CleanupAge {
+        cleanupMinimumAges[category] ?? .none
     }
 
     /// Nearest option; ties keep the earlier (smaller) one. NaN maps to the first.
