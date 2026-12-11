@@ -376,18 +376,15 @@ private struct CleanupTab: View {
             Section("Leave recent items alone") {
                 ForEach((CleanupCategory.general + model.diskCleaner.installedDeveloperTools).filter(\.supportsMinimumAge)) { c in
                     Picker(c.title, selection: Binding(
-                        get: { prefs.cleanupMinimumAgeDays[c] ?? 0 },
-                        set: { days in
-                            prefs.cleanupMinimumAgeDays[c] = days
-                            // Sizes above count only what is old enough.
+                        get: { prefs.minimumAge(for: c) },
+                        set: { age in
+                            prefs.cleanupMinimumAges[c] = age
+                            // Sizes above count only what is old enough. A scan
+                            // already running picks the new age up itself.
                             Task { await model.diskCleaner.scan() }
                         }
                     )) {
-                        Text("Clean everything").tag(0.0)
-                        Text("Unmodified for 3 days").tag(3.0)
-                        Text("Unmodified for 1 week").tag(7.0)
-                        Text("Unmodified for 2 weeks").tag(14.0)
-                        Text("Unmodified for 1 month").tag(30.0)
+                        ForEach(CleanupAge.allCases) { Text($0.label).tag($0) }
                     }
                     .accessibilityLabel("Minimum age for \(c.title)")
                 }

@@ -406,13 +406,13 @@ enum UITest {
         let popUp = NSAccessibility.Role.popUpButton.rawValue
         let logsPicker = find(w, role: popUp, "Minimum age for Logs") != nil
         let trashPicker = find(w, role: popUp, "Minimum age for Trash") != nil
-        let agesBefore = p.cleanupMinimumAgeDays
-        p.cleanupMinimumAgeDays[.logs] = 14
+        let agesBefore = p.cleanupMinimumAges
+        p.cleanupMinimumAges[.logs] = .weeks2
         let picked = await wait(3) { find(w, role: popUp, "Unmodified for 2 weeks") != nil }
         // The Disk row above carries the limit in its tooltip.
         let rowHelp = { find(w, role: NSAccessibility.Role.checkBox.rawValue, "Logs").flatMap { attr($0, kAXHelpAttribute) as? String } }
         let described = await wait(3) { rowHelp() == "~/Library/Logs · unmodified for 2 weeks" }
-        p.cleanupMinimumAgeDays = agesBefore
+        p.cleanupMinimumAges = agesBefore
         let restored = await wait(3) { find(w, role: popUp, "Unmodified for 2 weeks") == nil && rowHelp() == "~/Library/Logs" }
         report(logsPicker && !trashPicker && picked && described && restored, "Settings › Cleanup › minimum age pickers",
                "Logs picker \(logsPicker), Trash picker \(trashPicker), shows choice \(picked), row detail \(described), restored \(restored)")

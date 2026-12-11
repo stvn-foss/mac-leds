@@ -72,14 +72,6 @@ public enum Format {
         value < 1 ? "Off" : rpm(value)
     }
 
-    /// A cleanup age in days: 3 days, 1 week, 2 weeks, 1 month.
-    public static func age(days: Double) -> String {
-        let d = Int(days.rounded())
-        if d >= 30, d % 30 == 0 { return d == 30 ? "1 month" : "\(d / 30) months" }
-        if d >= 7, d % 7 == 0 { return d == 7 ? "1 week" : "\(d / 7) weeks" }
-        return d == 1 ? "1 day" : "\(d) days"
-    }
-
     public static func time(_ date: Date) -> String {
         date.formatted(date: .omitted, time: .shortened)
     }

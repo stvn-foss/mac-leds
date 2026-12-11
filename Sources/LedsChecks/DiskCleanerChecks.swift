@@ -298,7 +298,7 @@ func runDiskCleanerChecks() {
             seedAgedItem(in: caches, name: "recent", days: 10)
             return withEnv(["LEDS_CLEANUP_ROOT": root.path]) {
                 let c = DiskCleaner()
-                c.minimumAge = { $0 == .userCaches ? 14 * 86_400 : $0.minimumAge }
+                c.minimumAge = { $0 == .userCaches ? .weeks2 : $0.defaultAge }
                 _ = runAsync { await c.scan() }
                 let counted = c.scans[.userCaches]?.items
                 let freed = runAsync { await c.clean([.userCaches, .logs]) } ?? 0
@@ -327,16 +327,39 @@ func runDiskCleanerChecks() {
             seedAgedItem(in: logs, name: "stale", days: 40)
             return withEnv(["LEDS_CLEANUP_ROOT": root.path]) {
                 let all = DiskCleaner.measure(.logs).items
-                let old = DiskCleaner.measure(.logs, minimumAge: 30 * 86_400).items
-                let removed = DiskCleaner.delete(.logs, minimumAge: 30 * 86_400)
+                let old = DiskCleaner.measure(.logs, minimumAge: .month).items
+                let removed = DiskCleaner.delete(.logs, minimumAge: .month)
                 let left = try? FileManager.default.contentsOfDirectory(atPath: logs.path)
                 return all == 2 && old == 1 && removed.bytes > 0 && removed.failed == 0 && left == ["demo"]
             }
         }
-        check("DiskCleaner never applies an age to Trash or Docker, or a negative one") {
-            DiskCleaner.effectiveAge(.trash, 30 * 86_400) == 0 && DiskCleaner.effectiveAge(.docker, 86_400) == 0
-                && DiskCleaner.effectiveAge(.logs, -5) == 0 && DiskCleaner.effectiveAge(.temporary, nil) == 3 * 86_400
-                && DiskCleaner.effectiveAge(.simulator, 14 * 86_400) == 14 * 86_400
+        check("DiskCleaner never applies an age to Trash or Docker") {
+            DiskCleaner.effectiveAge(.trash, .month) == 0 && DiskCleaner.effectiveAge(.docker, .week) == 0
+                && DiskCleaner.effectiveAge(.logs, nil) == 0 && DiskCleaner.effectiveAge(.temporary, nil) == 3 * 86_400
+                && DiskCleaner.effectiveAge(.simulator, .weeks2) == 14 * 86_400
+        }
+        check("DiskCleaner measures again when an age changes during a scan") {
+            let root = seededCleanupRoot()
+            defer { try? FileManager.default.removeItem(at: root) }
+            seedAgedItem(in: root.appending(path: "Library/Caches"), name: "stale", days: 20)
+            return withEnv(["LEDS_CLEANUP_ROOT": root.path]) {
+                let c = DiskCleaner()
+                let age = AsyncBox<CleanupAge>()
+                var asked = 0
+                c.minimumAge = { category in
+                    if category == .userCaches { asked += 1 }
+                    return category == .userCaches ? age.value ?? .none : category.defaultAge
+                }
+                let done = AsyncBox<Bool>()
+                Task { @MainActor in await c.scan(); done.value = true }
+                pump { c.scanning }
+                // The running scan counts both cache items; the pick's own
+                // request returns at once, as a second scan would.
+                age.value = .weeks2
+                _ = runAsync { await c.scan() }
+                pump { done.value != nil }
+                return c.scans[.userCaches]?.items == 1 && asked >= 3 && !c.scanning
+            }
         }
         check("DiskCleaner runs one scan at a time") {
             let c = DiskCleaner()

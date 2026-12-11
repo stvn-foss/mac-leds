@@ -650,11 +650,6 @@ func runFormatChecks() {
         TemperatureUnit.allCases.map(\.id) == ["celsius", "fahrenheit"] && TemperatureUnit.allCases.map(\.symbol) == ["°C", "°F"]
     }
     check("Format fan speeds") { Format.fanSpeed(0.5) == "Off" && Format.fanSpeed(2317.4) == "2317 rpm" }
-    check("Format age in days, weeks and months") {
-        Format.age(days: 1) == "1 day" && Format.age(days: 3) == "3 days" && Format.age(days: 7) == "1 week"
-            && Format.age(days: 14) == "2 weeks" && Format.age(days: 30) == "1 month" && Format.age(days: 60) == "2 months"
-            && Format.age(days: 10) == "10 days"
-    }
     check("Format time is non-empty") { !Format.time(Date(timeIntervalSince1970: 0)).isEmpty }
 }
 

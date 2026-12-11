@@ -28,7 +28,7 @@ func runPreferencesChecks() {
                 && !p.autoMemoryClean && p.autoMemoryTrigger == .pressure && p.autoMemoryThreshold == 85
                 && p.autoMemoryCooldownMinutes == 15 && !p.autoDiskClean && p.autoDiskThresholdGB == 15
                 && p.autoDiskCategories == [.userCaches, .logs, .temporary] && p.anyMenuBarMetric
-                && p.cleanupMinimumAgeDays == [.userCaches: 0, .logs: 0, .temporary: 3, .xcode: 0, .simulator: 0, .npm: 0, .gradle: 0]
+                && p.cleanupMinimumAges == [.userCaches: .none, .logs: .none, .temporary: .days3, .xcode: .none, .simulator: .none, .npm: .none, .gradle: .none]
         }
         check("Preferences snaps a legacy refresh interval to the nearest option") {
             let d = scratchDefaults()
@@ -72,7 +72,7 @@ func runPreferencesChecks() {
             p.fanTriggerThreshold = 90; p.fanTriggerMode = .max; p.autoMemoryClean = true; p.autoMemoryTrigger = .usage
             p.autoMemoryThreshold = 70; p.autoMemoryCooldownMinutes = 30; p.autoDiskClean = true
             p.autoDiskThresholdGB = 40; p.autoDiskCategories = [.npm]
-            p.cleanupMinimumAgeDays[.simulator] = 14; p.cleanupMinimumAgeDays[.temporary] = 0
+            p.cleanupMinimumAges[.simulator] = .weeks2; p.cleanupMinimumAges[.temporary] = CleanupAge.none
             let q = Preferences(defaults: d)
             return q.refreshInterval == 30 && q.monitorAllSensors && q.temperatureUnit == .fahrenheit
                 && !q.showCPU && !q.showMemory && q.showDisk && !q.showNetwork && !q.showTemperature
@@ -80,39 +80,49 @@ func runPreferencesChecks() {
                 && q.fanTriggerThreshold == 90 && q.fanTriggerMode == .max && q.autoMemoryClean && q.autoMemoryTrigger == .usage
                 && q.autoMemoryThreshold == 70 && q.autoMemoryCooldownMinutes == 30 && q.autoDiskClean
                 && q.autoDiskThresholdGB == 40 && q.autoDiskCategories == [.npm]
-                && q.cleanupMinimumAgeDays[.simulator] == 14 && q.cleanupMinimumAgeDays[.temporary] == 0
-                && q.cleanupMinimumAgeDays[.logs] == 0
+                && q.cleanupMinimumAges[.simulator] == .weeks2 && q.cleanupMinimumAges[.temporary] == CleanupAge.none
+                && q.cleanupMinimumAges[.logs] == CleanupAge.none
         }
-        check("Preferences snaps cleanup ages to the options Settings offers") {
+        check("Preferences reads stored cleanup ages as days") {
             let d = scratchDefaults()
-            d.set(["simulator": 12.0, "xcode": 500.0, "npm": -4.0, "gradle": 5], forKey: "cleanupMinimumAgeDays")
-            let ages = Preferences(defaults: d).cleanupMinimumAgeDays
-            return ages[.simulator] == 14 && ages[.xcode] == 30 && ages[.npm] == 0 && ages[.gradle] == 3
+            d.set(["simulator": 14, "xcode": 30.0, "npm": 7, "temporary": 0], forKey: "cleanupMinimumAgeDays")
+            let ages = Preferences(defaults: d).cleanupMinimumAges
+            return ages[.simulator] == .weeks2 && ages[.xcode] == .month && ages[.npm] == .week
+                && ages[.temporary] == CleanupAge.none && ages[.logs] == CleanupAge.none
         }
-        check("Preferences keeps the default age for missing or malformed entries") {
+        check("Preferences keeps the default age for missing, malformed or unoffered entries") {
             let d = scratchDefaults()
-            d.set(["xcode": "soon", "logs": Double.nan, "userCaches": Double.infinity], forKey: "cleanupMinimumAgeDays")
-            let ages = Preferences(defaults: d).cleanupMinimumAgeDays
-            return ages[.xcode] == 0 && ages[.logs] == 0 && ages[.userCaches] == 0 && ages[.temporary] == 3
+            d.set(["xcode": "soon", "logs": Double.nan, "userCaches": Double.infinity, "simulator": 12, "npm": -7, "temporary": 2.5],
+                  forKey: "cleanupMinimumAgeDays")
+            let ages = Preferences(defaults: d).cleanupMinimumAges
+            return ages[.xcode] == CleanupAge.none && ages[.logs] == CleanupAge.none && ages[.userCaches] == CleanupAge.none
+                && ages[.simulator] == CleanupAge.none && ages[.npm] == CleanupAge.none && ages[.temporary] == .days3
+        }
+        check("Preferences stores nothing for cleanup ages until one changes") {
+            let d = scratchDefaults()
+            let p = Preferences(defaults: d)
+            let untouched = d.object(forKey: "cleanupMinimumAgeDays") == nil
+            p.cleanupMinimumAges[.xcode] = .month
+            return untouched && (d.dictionary(forKey: "cleanupMinimumAgeDays")?["xcode"] as? Int) == 30
         }
         check("Preferences drops ages for Trash, Docker and unknown names") {
             let d = scratchDefaults()
             d.set(["trash": 30.0, "docker": 14.0, "nope": 7.0], forKey: "cleanupMinimumAgeDays")
             let p = Preferences(defaults: d)
-            return Set(p.cleanupMinimumAgeDays.keys) == Set(CleanupCategory.allCases.filter(\.supportsMinimumAge))
-                && p.minimumAge(for: .trash) == 0 && p.minimumAge(for: .docker) == 0
+            return Set(p.cleanupMinimumAges.keys) == Set(CleanupCategory.allCases.filter(\.supportsMinimumAge))
+                && p.minimumAge(for: .trash) == .none && p.minimumAge(for: .docker) == .none
         }
         check("Preferences ignores a non-dictionary age value") {
             let d = scratchDefaults()
             d.set(14.0, forKey: "cleanupMinimumAgeDays")
             let p = Preferences(defaults: d)
-            return p.cleanupMinimumAgeDays[.temporary] == 3 && p.cleanupMinimumAgeDays[.simulator] == 0
+            return p.cleanupMinimumAges[.temporary] == .days3 && p.cleanupMinimumAges[.simulator] == CleanupAge.none
         }
-        check("Preferences reports a category's age in seconds") {
+        check("Preferences reports a category's age") {
             let p = Preferences(defaults: scratchDefaults())
-            p.cleanupMinimumAgeDays[.simulator] = 14
-            return p.minimumAge(for: .simulator) == 14 * 86_400 && p.minimumAge(for: .temporary) == 3 * 86_400
-                && p.minimumAge(for: .logs) == 0
+            p.cleanupMinimumAges[.simulator] = .weeks2
+            return p.minimumAge(for: .simulator) == .weeks2 && p.minimumAge(for: .temporary) == .days3
+                && p.minimumAge(for: .logs) == .none
         }
         check("Preferences reports no menu bar metric when all are hidden") {
             let p = Preferences(defaults: scratchDefaults())
@@ -133,7 +143,14 @@ func runPreferencesChecks() {
             && CleanupCategory.general == [.userCaches, .logs, .temporary, .trash]
     }
     check("CleanupCategory waits 3 days only for temporary files") {
-        CleanupCategory.allCases.filter { $0.minimumAge > 0 } == [.temporary] && CleanupCategory.temporary.minimumAge == 3 * 86_400
+        CleanupCategory.allCases.filter { $0.defaultAge != .none } == [.temporary] && CleanupCategory.temporary.defaultAge == .days3
+    }
+    check("CleanupAge days, seconds and labels") {
+        CleanupAge.allCases.map(\.rawValue) == [0, 3, 7, 14, 30] && CleanupAge.allCases.map(\.id) == [0, 3, 7, 14, 30]
+            && CleanupAge.none.seconds == 0 && CleanupAge.weeks2.seconds == 14 * 86_400
+            && CleanupAge.allCases.map(\.span) == ["any age", "3 days", "1 week", "2 weeks", "1 month"]
+            && CleanupAge.allCases.map(\.label) == ["Clean everything", "Unmodified for 3 days", "Unmodified for 1 week",
+                                                    "Unmodified for 2 weeks", "Unmodified for 1 month"]
     }
     check("CleanupCategory takes an age everywhere except Docker, pnpm and Trash") {
         CleanupCategory.allCases.filter { !$0.supportsMinimumAge } == [.docker, .pnpm, .trash]
