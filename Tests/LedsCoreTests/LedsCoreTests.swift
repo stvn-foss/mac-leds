@@ -1,19 +1,59 @@
 import Foundation
 import Testing
 
+/// Hands a continuation's result over once: from the run-loop block or the
+/// timeout, whichever comes first.
+private final class Once<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T, Never>?
+
+    init(_ continuation: CheckedContinuation<T, Never>) { self.continuation = continuation }
+
+    func resume(_ value: T) {
+        lock.lock()
+        let c = continuation
+        continuation = nil
+        lock.unlock()
+        c?.resume(returning: value)
+    }
+}
+
+private enum MainRunLoopOutcome: Sendable {
+    case finished([FailedCheck])
+    case timedOut
+}
+
 /// Runs `body` on the main thread from a main run-loop block rather than a
 /// main-queue job. Checks pump RunLoop.main to let main-actor tasks finish;
 /// inside a main-queue job the serial main queue could not drain and they
-/// would hang. Each failed check becomes an issue on the calling test.
-func onMainRunLoop(_ body: @escaping @Sendable () -> Void) async {
-    let failed = await withCheckedContinuation { (done: CheckedContinuation<[String], Never>) in
+/// would hang. Each failed check becomes an issue at its own line.
+///
+/// If the block has not finished within `timeout` (the main thread is not
+/// running its run loop, or a check is stuck), the test fails instead of
+/// hanging the run. A stuck block keeps the main thread, so later tests
+/// time out too; the first timeout is the one to look at.
+func onMainRunLoop(timeout: Duration = .seconds(120), _ body: @escaping @Sendable () -> Void) async {
+    let outcome = await withCheckedContinuation { (continuation: CheckedContinuation<MainRunLoopOutcome, Never>) in
+        let once = Once(continuation)
         CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) {
             body()
-            done.resume(returning: takeFailedChecks())
+            once.resume(.finished(takeFailedChecks()))
         }
         CFRunLoopWakeUp(CFRunLoopGetMain())
+        Task.detached {
+            try? await Task.sleep(for: timeout)
+            once.resume(.timedOut)
+        }
     }
-    for name in failed { Issue.record(Comment(rawValue: name)) }
+    switch outcome {
+    case .timedOut:
+        Issue.record("checks did not finish within \(timeout) on the main run loop")
+    case .finished(let failed):
+        for f in failed {
+            Issue.record(Comment(rawValue: f.name), sourceLocation: SourceLocation(
+                fileID: f.fileID, filePath: f.filePath, line: f.line, column: f.column))
+        }
+    }
 }
 
 // Serialized: checks swap process-wide seams (SystemHooks, environment

@@ -1,17 +1,29 @@
 import Foundation
 @testable import LedsCore
 
-/// Names of failed checks since the last `takeFailedChecks()`. Checks run
-/// from a main run-loop block, outside the test's task, so failures are
-/// collected here and recorded by the test itself.
-nonisolated(unsafe) private var failedChecks: [String] = []
-
-/// One behavior, arranged/acted/asserted inline.
-func check(_ name: String, _ body: () -> Bool) {
-    if !body() { failedChecks.append(name) }
+/// A check that failed, with where it is written.
+struct FailedCheck: Sendable {
+    var name: String
+    var fileID: String
+    var filePath: String
+    var line: Int
+    var column: Int
 }
 
-func takeFailedChecks() -> [String] {
+/// Failed checks since the last `takeFailedChecks()`. Checks run from a main
+/// run-loop block, outside the test's task, so failures are collected here
+/// (main thread only) and recorded by the test itself.
+nonisolated(unsafe) private var failedChecks: [FailedCheck] = []
+
+/// One behavior, arranged/acted/asserted inline.
+func check(_ name: String, fileID: String = #fileID, filePath: String = #filePath,
+           line: Int = #line, column: Int = #column, _ body: () -> Bool) {
+    if !body() {
+        failedChecks.append(FailedCheck(name: name, fileID: fileID, filePath: filePath, line: line, column: column))
+    }
+}
+
+func takeFailedChecks() -> [FailedCheck] {
     defer { failedChecks = [] }
     return failedChecks
 }
