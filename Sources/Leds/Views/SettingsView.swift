@@ -373,6 +373,24 @@ private struct CleanupTab: View {
                 DiskCleanupPanel(compact: false)
                     .task { await model.diskCleaner.scan() }
             }
+            Section("Leave recent items alone") {
+                ForEach((CleanupCategory.general + model.diskCleaner.installedDeveloperTools).filter(\.supportsMinimumAge)) { c in
+                    Picker(c.title, selection: Binding(
+                        get: { prefs.minimumAge(for: c) },
+                        set: { age in
+                            prefs.cleanupMinimumAges[c] = age
+                            // Sizes above count only what is old enough. A scan
+                            // already running picks the new age up itself.
+                            Task { await model.diskCleaner.scan() }
+                        }
+                    )) {
+                        ForEach(CleanupAge.allCases) { Text($0.label).tag($0) }
+                    }
+                    .accessibilityLabel("Minimum age for \(c.title)")
+                }
+                Text("Applies to manual and automatic cleanup. A folder is kept when anything inside it was modified more recently; files that are only read (Xcode device support) do not count as recent.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Automatic disk cleanup") {
                 Toggle("Clean when free space drops below", isOn: $prefs.autoDiskClean)
                     .accessibilityLabel("Clean when free space drops below")

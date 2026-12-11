@@ -64,6 +64,7 @@ public final class AppModel {
         self.preferences = preferences
         fans = FanController(helper: helper)
         memoryCleaner = MemoryCleaner(helper: helper)
+        diskCleaner.minimumAge = { [preferences] in preferences.minimumAge(for: $0) }
         monitor.onSample = { [weak self] in self?.afterSample() }
     }
 

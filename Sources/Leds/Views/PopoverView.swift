@@ -363,7 +363,7 @@ struct DiskCleanupPanel: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(category.title)
                     if !compact {
-                        Text(category.detail).font(.system(size: 10)).foregroundStyle(.secondary)
+                        Text(detail(category)).font(.system(size: 10)).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
@@ -375,8 +375,14 @@ struct DiskCleanupPanel: View {
         }
         .toggleStyle(.checkbox)
         .controlSize(compact ? .small : .regular)
-        .help(category.detail)
+        .help(detail(category))
         .accessibilityLabel(category.title)
+    }
+
+    /// The category's description plus its age limit, when one is set.
+    private func detail(_ category: CleanupCategory) -> String {
+        let age = model.preferences.minimumAge(for: category)
+        return age == .none ? category.detail : "\(category.detail) · unmodified for \(age.span)"
     }
 
     private func sizeText(_ scan: CategoryScan?, category: CleanupCategory) -> String {

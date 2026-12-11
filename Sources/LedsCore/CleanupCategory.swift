@@ -27,7 +27,7 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .userCaches: return "~/Library/Caches — rebuilt by apps on demand"
         case .logs: return "~/Library/Logs"
-        case .temporary: return "Your temp folder, items older than 3 days"
+        case .temporary: return "Your temp folder"
         case .xcode: return "DerivedData and device support files, rebuilt on next build or device connect"
         case .simulator: return "CoreSimulator caches"
         case .docker: return "Build cache and dangling images; containers and volumes are kept"
@@ -80,9 +80,39 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Hashable {
     }
 
     /// Items younger than this are skipped (open temp files, in-flight downloads).
-    public var minimumAge: TimeInterval {
-        self == .temporary ? 3 * 86_400 : 0
+    /// The default; Settings lets the user pick another age per category.
+    public var defaultAge: CleanupAge {
+        self == .temporary ? .days3 : .none
     }
+
+    /// False where an age cannot apply: Docker prunes through its CLI and
+    /// Finder empties the whole Trash.
+    public var supportsMinimumAge: Bool {
+        self != .docker && self != .trash
+    }
+}
+
+/// How long an item must go unmodified before cleanup removes it. The raw
+/// value is the number of days, which is also what Preferences stores.
+public enum CleanupAge: Int, CaseIterable, Identifiable, Sendable {
+    case none = 0, days3 = 3, week = 7, weeks2 = 14, month = 30
+    public var id: Int { rawValue }
+
+    public var seconds: TimeInterval { TimeInterval(rawValue) * 86_400 }
+
+    /// 3 days, 1 week, 2 weeks, 1 month; "any age" for `.none`.
+    public var span: String {
+        switch self {
+        case .none: return "any age"
+        case .days3: return "3 days"
+        case .week: return "1 week"
+        case .weeks2: return "2 weeks"
+        case .month: return "1 month"
+        }
+    }
+
+    /// The choice as Settings lists it.
+    public var label: String { self == .none ? "Clean everything" : "Unmodified for \(span)" }
 }
 
 public struct CategoryScan: Equatable {

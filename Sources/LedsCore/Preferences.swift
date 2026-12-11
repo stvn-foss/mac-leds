@@ -55,6 +55,14 @@ public final class Preferences {
     public var autoDiskCategories: Set<CleanupCategory> {
         didSet { defaults.set(autoDiskCategories.map(\.rawValue), forKey: "autoDiskCategories") }
     }
+    /// How long an item must go unmodified before manual or automatic
+    /// cleanup removes it. Holds every category that supports an age;
+    /// stored as days.
+    public var cleanupMinimumAges: [CleanupCategory: CleanupAge] {
+        didSet {
+            defaults.set(Dictionary(uniqueKeysWithValues: cleanupMinimumAges.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "cleanupMinimumAgeDays")
+        }
+    }
 
     /// - Parameter defaults: the store; LedsChecks passes a scratch suite.
     public init(defaults: UserDefaults = .standard) {
@@ -106,6 +114,17 @@ public final class Preferences {
         autoDiskThresholdGB = Self.clamp(defaults.double(forKey: "autoDiskThresholdGB"), to: Self.autoDiskThresholdRange)
         let raw = defaults.stringArray(forKey: "autoDiskCategories") ?? []
         autoDiskCategories = Set(raw.compactMap(CleanupCategory.init(rawValue:))).subtracting([.trash])
+        // A category that is missing from the stored dictionary, or holds
+        // anything but one of the ages Settings offers, keeps its default.
+        let ages = defaults.dictionary(forKey: "cleanupMinimumAgeDays") ?? [:]
+        cleanupMinimumAges = Dictionary(uniqueKeysWithValues: CleanupCategory.allCases.filter(\.supportsMinimumAge).map { category in
+            (category, (ages[category.rawValue] as? Int).flatMap(CleanupAge.init(rawValue:)) ?? category.defaultAge)
+        })
+    }
+
+    /// `.none` for categories that take no age (Docker, Trash).
+    public func minimumAge(for category: CleanupCategory) -> CleanupAge {
+        cleanupMinimumAges[category] ?? .none
     }
 
     /// Nearest option; ties keep the earlier (smaller) one. NaN maps to the first.

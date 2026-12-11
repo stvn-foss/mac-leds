@@ -112,9 +112,11 @@ Without the helper, **Free up RAM** still works from the dropdown via a one-off 
 | Free up RAM | Runs `/usr/sbin/purge`: drops inactive file cache. App memory is not touched; the result reports the actual increase in free memory |
 | App caches | Deletes the contents of `~/Library/Caches` (protected or in-use items are skipped and counted) |
 | Logs | Contents of `~/Library/Logs` |
-| Temporary files | Items in `$TMPDIR` older than 3 days |
+| Temporary files | Items in `$TMPDIR` unmodified for 3 days (the default; see below) |
 | Developer caches | Xcode DerivedData, CoreSimulator caches, `~/.npm/_cacache` |
 | Trash | Emptied through Finder (macOS blocks direct reads of `~/.Trash` without Full Disk Access) |
+
+Settings → Cleanup → **Leave recent items alone** sets a minimum age per category (none, 3 days, 1 week, 2 weeks or 1 month) that manual and automatic cleanup both follow; sizes shown count only what is old enough. Age is the last modification of an item or of anything inside it, so a DerivedData folder built yesterday stays while one untouched for a month goes. Files that are written once and then only read (Xcode device support) age even while in use. Docker and Trash take no age.
 
 Symbolic links are deleted, never followed. Automatic disk cleanup runs at most once every 6 h when free space drops below the configured threshold and never includes Trash.
 
