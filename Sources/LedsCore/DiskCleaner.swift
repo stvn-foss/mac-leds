@@ -63,45 +63,24 @@ public final class DiskCleaner {
         cleaning = true
         defer { cleaning = false }
 
-        var freed: Int64 = 0
-        var failures = 0
-        let fileCategories = categories.subtracting([.trash]).filter { scans[$0]?.installed ?? true }
+        // In allCases order, so Finder empties the Trash after the folder and CLI work.
+        let targets = CleanupCategory.allCases.filter { categories.contains($0) && (scans[$0]?.installed ?? true) }
         let ages = minimumAges
-        let fileResult = await Task.detached(priority: .userInitiated) {
-            var bytes: Int64 = 0, failed = 0
-            for category in fileCategories {
-                let r = Self.delete(category, minimumAge: ages[category])
-                bytes += r.bytes
-                failed += r.failed
-            }
-            return (bytes, failed)
+        let results = await Task.detached(priority: .userInitiated) {
+            var results: [(CleanupCategory, CleanupResult)] = []
+            for category in targets { results.append((category, await Self.delete(category, minimumAge: ages[category]))) }
+            return results
         }.value
-        freed += fileResult.0
-        failures += fileResult.1
-
-        var trashUnmeasured = false
-        if categories.contains(.trash) {
-            // Measure now, not from the last scan: the Trash may have changed since.
-            let trash = await Task.detached(priority: .userInitiated) { Self.measure(.trash) }.value
-            if await emptyTrash() {
-                freed += trash.bytes
-                trashUnmeasured = !trash.readable
-            } else {
-                failures += 1
-            }
-        }
+        let freed = results.reduce(0) { $0 + $1.1.bytes }
+        let failures = results.reduce(0) { $0 + $1.1.failed }
+        let unmeasured = results.filter(\.1.unmeasured).map { " plus the \($0.0.title) (size unknown without Full Disk Access)" }
 
         lastRun = Date()
         lastResult = "Freed \(Format.file(freed))"
-            + (trashUnmeasured ? " plus the Trash (size unknown without Full Disk Access)" : "")
+            + unmeasured.joined()
             + (failures > 0 ? " · \(failures) item(s) in use or protected were skipped" : "")
         await scan(categories)
         return freed
-    }
-
-    /// Finder empties the Trash even when this app cannot read ~/.Trash.
-    private func emptyTrash() async -> Bool {
-        await SystemHooks.appleScript("tell application \"Finder\" to empty trash")?.status == 0
     }
 
     // MARK: - File system work (off main actor)
@@ -109,26 +88,14 @@ public final class DiskCleaner {
     /// - Parameter minimumAge: nil uses the category's default. Ignored for
     ///   categories that take no age.
     public nonisolated static func measure(_ category: CleanupCategory, minimumAge: CleanupAge? = nil) -> CategoryScan {
-        if category == .docker { return DockerCLI.measure() }
-        if category == .pnpm { return PnpmCLI.measure() }
-        let m = FileCleanup.measure(category.directories, minimumAge: effectiveAge(category, minimumAge))
-        var scan = CategoryScan(bytes: m.bytes, items: m.items, readable: m.readable)
-        if category.isDeveloperTool {
-            scan.installed = category.directories.contains { FileManager.default.fileExists(atPath: $0.path) }
-        }
-        return scan
+        category.backend.measure(minimumAge: effectiveAge(category, minimumAge))
     }
 
-    public nonisolated static func delete(_ category: CleanupCategory, minimumAge: CleanupAge? = nil) -> (bytes: Int64, failed: Int) {
-        if category == .docker { return DockerCLI.prune() }
-        if category == .pnpm { return PnpmCLI.prune() }
-        // Never remove this app's own cache folder while it is running.
-        let own: Set<String> = [Bundle.main.bundleIdentifier ?? "stvn.foss.leds"]
-        let r = FileCleanup.removeContents(of: category.directories, minimumAge: effectiveAge(category, minimumAge), excluding: own)
-        return (r.bytes, r.failed)
+    public nonisolated static func delete(_ category: CleanupCategory, minimumAge: CleanupAge? = nil) async -> CleanupResult {
+        await category.backend.delete(minimumAge: effectiveAge(category, minimumAge))
     }
 
-    /// Seconds for FileCleanup; 0 for categories that take no age.
+    /// Seconds for the backend; 0 for categories that take no age.
     nonisolated static func effectiveAge(_ category: CleanupCategory, _ requested: CleanupAge?) -> TimeInterval {
         category.supportsMinimumAge ? (requested ?? category.defaultAge).seconds : 0
     }
@@ -137,7 +104,9 @@ public final class DiskCleaner {
 /// Docker keeps its data inside a VM disk image, so its caches can only be
 /// measured and pruned through the CLI. Only the build cache and dangling
 /// (untagged) images are touched; containers, volumes and tagged images stay.
-public enum DockerCLI {
+public struct DockerCLI: Sendable {
+    public init() {}
+
     public static var executable: URL? {
         // Never touch a real Docker engine while tests redirect cleanup.
         guard CleanupCategory.overrideRoot == nil else { return nil }
@@ -195,7 +164,9 @@ public enum DockerCLI {
 /// lockfile uses, read from pnpm's own store index, and removes more (the
 /// global virtual store, cached clones, stale downloads). The app cannot
 /// read those records, so it shows no size and reports what a clean freed.
-public enum PnpmCLI {
+public struct PnpmCLI: Sendable {
+    public init() {}
+
     public static var executable: URL? {
         // Never touch a real pnpm store while tests redirect cleanup.
         guard CleanupCategory.overrideRoot == nil else { return nil }

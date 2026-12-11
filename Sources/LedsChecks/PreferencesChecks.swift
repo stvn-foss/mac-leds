@@ -155,6 +155,17 @@ func runPreferencesChecks() {
     check("CleanupCategory takes an age everywhere except Docker, pnpm and Trash") {
         CleanupCategory.allCases.filter { !$0.supportsMinimumAge } == [.docker, .pnpm, .trash]
     }
+    check("CleanupCategory maps each category to one backend") {
+        let all = CleanupCategory.allCases
+        let folders = all.filter { $0.backend is FolderBackend }
+        return CleanupCategory.docker.backend is DockerCLI && CleanupCategory.pnpm.backend is PnpmCLI
+            && CleanupCategory.trash.backend is TrashBackend
+            && folders == [.userCaches, .logs, .temporary, .xcode, .simulator, .npm, .gradle]
+            // Only developer tools hide when their folders are missing.
+            && folders.allSatisfy { ($0.backend as? FolderBackend)?.requiresFolder == $0.isDeveloperTool }
+            && all.map(\.backend.unreadableText) == ["No access", "No access", "No access", "No access", "No access",
+                                                     "Not running", "No access", "No store", "No access", "via Finder"]
+    }
     check("CleanupCategory directories under the home folder") {
         unsetenv("LEDS_CLEANUP_ROOT")
         let home = FileManager.default.homeDirectoryForCurrentUser.path

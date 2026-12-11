@@ -60,28 +60,35 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Hashable {
         ProcessInfo.processInfo.environment["LEDS_CLEANUP_ROOT"].map { URL(fileURLWithPath: $0) }
     }
 
-    /// Folders whose contents are removed. Docker and pnpm are cleaned through their CLIs instead.
-    public var directories: [URL] {
+    /// The one place that says how each category is measured and cleaned.
+    public var backend: any CleanupBackend {
         let override = Self.overrideRoot
         let home = override ?? FileManager.default.homeDirectoryForCurrentUser
+        func folders(_ paths: String...) -> FolderBackend {
+            FolderBackend(paths.map { home.appending(path: $0) }, requiresFolder: isDeveloperTool)
+        }
         switch self {
-        case .userCaches: return [home.appending(path: "Library/Caches")]
-        case .logs: return [home.appending(path: "Library/Logs")]
-        case .temporary: return [override?.appending(path: "tmp") ?? URL(fileURLWithPath: NSTemporaryDirectory())]
+        case .userCaches: return folders("Library/Caches")
+        case .logs: return folders("Library/Logs")
+        case .temporary:
+            return FolderBackend([override?.appending(path: "tmp") ?? URL(fileURLWithPath: NSTemporaryDirectory())], requiresFolder: isDeveloperTool)
         case .xcode:
-            return [
-                home.appending(path: "Library/Developer/Xcode/DerivedData"),
-                home.appending(path: "Library/Developer/Xcode/iOS DeviceSupport"),
-                home.appending(path: "Library/Developer/Xcode/macOS DeviceSupport"),
-            ]
-        case .simulator: return [home.appending(path: "Library/Developer/CoreSimulator/Caches")]
-        case .docker: return []
-        case .npm: return [home.appending(path: ".npm/_cacache")]
-        case .pnpm: return []
-        case .gradle: return [home.appending(path: ".gradle/caches")]
-        case .trash: return [home.appending(path: ".Trash")]
+            return folders(
+                "Library/Developer/Xcode/DerivedData",
+                "Library/Developer/Xcode/iOS DeviceSupport",
+                "Library/Developer/Xcode/macOS DeviceSupport"
+            )
+        case .simulator: return folders("Library/Developer/CoreSimulator/Caches")
+        case .docker: return DockerCLI()
+        case .npm: return folders(".npm/_cacache")
+        case .pnpm: return PnpmCLI()
+        case .gradle: return folders(".gradle/caches")
+        case .trash: return TrashBackend(folder: home.appending(path: ".Trash"))
         }
     }
+
+    /// Folders the category reads; empty for Docker and pnpm, which go through their CLIs.
+    public var directories: [URL] { backend.directories }
 
     /// Items younger than this are skipped (open temp files, in-flight downloads).
     /// The default; Settings lets the user pick another age per category.
@@ -89,11 +96,8 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Hashable {
         self == .temporary ? .days3 : .none
     }
 
-    /// False where an age cannot apply: Docker and pnpm prune through
-    /// their CLIs and Finder empties the whole Trash.
-    public var supportsMinimumAge: Bool {
-        self != .docker && self != .pnpm && self != .trash
-    }
+    /// Settings offers an age only where the backend can honour it.
+    public var supportsMinimumAge: Bool { backend.supportsAge }
 }
 
 /// How long an item must go unmodified before cleanup removes it. The raw

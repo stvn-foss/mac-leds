@@ -443,6 +443,22 @@ func runDiskCleanerChecks() {
                 return c.lastResult?.contains("1 item(s) in use or protected were skipped") == true
             }
         }
+        check("DiskCleaner says when Finder emptied a Trash it could not measure") {
+            let root = seededCleanupRoot()
+            let trash = root.appending(path: ".Trash")
+            try? FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+            chmod(trash.path, 0o000)
+            defer {
+                chmod(trash.path, 0o755)
+                try? FileManager.default.removeItem(at: root)
+            }
+            ScriptRecorder(ScriptResult(status: 0, stderr: "")).install()
+            return withEnv(["LEDS_CLEANUP_ROOT": root.path]) {
+                let c = DiskCleaner()
+                _ = runAsync { await c.clean([.trash]) }
+                return c.lastResult == "Freed \(Format.file(0)) plus the Trash (size unknown without Full Disk Access)"
+            }
+        }
         check("DiskCleaner ignores empty or overlapping requests") {
             let root = seededCleanupRoot()
             defer { try? FileManager.default.removeItem(at: root) }
@@ -514,7 +530,7 @@ func runDiskCleanerChecks() {
             return withEnv(["LEDS_CLEANUP_ROOT": root.path]) {
                 let all = DiskCleaner.measure(.logs).items
                 let old = DiskCleaner.measure(.logs, minimumAge: .month).items
-                let removed = DiskCleaner.delete(.logs, minimumAge: .month)
+                let removed = runAsync { await DiskCleaner.delete(.logs, minimumAge: .month) } ?? CleanupResult(bytes: 0, failed: 1)
                 let left = try? FileManager.default.contentsOfDirectory(atPath: logs.path)
                 return all == 2 && old == 1 && removed.bytes > 0 && removed.failed == 0 && left == ["demo"]
             }
@@ -581,7 +597,7 @@ func runDiskCleanerChecks() {
             SystemHooks.dockerCandidates = ["/nonexistent/docker"]
             defer { SystemHooks.dockerCandidates = nil }
             return withEnv(["LEDS_CLEANUP_ROOT": nil]) {
-                DiskCleaner.measure(.docker).installed == false && DiskCleaner.delete(.docker) == (0, 0)
+                DiskCleaner.measure(.docker).installed == false && runAsync { await DiskCleaner.delete(.docker) } == CleanupResult(bytes: 0, failed: 0)
             }
         }
         check("DiskCleaner delegates pnpm to its CLI") {
@@ -590,9 +606,16 @@ func runDiskCleanerChecks() {
                     SystemHooks.volumeAvailable = scriptedVolume([0, 4_096])
                     // An age is ignored: pnpm decides what is unreferenced.
                     let scan = DiskCleaner.measure(.pnpm, minimumAge: .month)
-                    let removed = DiskCleaner.delete(.pnpm, minimumAge: .month)
-                    return scan.installed && scan.items == 2 && removed == (4_096, 0)
+                    let removed = runAsync { await DiskCleaner.delete(.pnpm, minimumAge: .month) }
+                    return scan.installed && scan.items == 2 && removed == CleanupResult(bytes: 4_096, failed: 0)
                         && FileManager.default.fileExists(atPath: pnpm.project.appending(path: "used.js").path)
+                }
+            }
+        }
+        check("DiskCleaner passes an unsized pnpm scan through its backend") {
+            withPnpm { pnpm in
+                withFake(pnpm.script, ["FAKE_PNPM_STORE": pnpm.store.path, "FAKE_PNPM_VERSION": "11.28.9"]) {
+                    DiskCleaner.measure(.pnpm) == CategoryScan(bytes: 0, items: 0, readable: true, installed: true, sized: false)
                 }
             }
         }
