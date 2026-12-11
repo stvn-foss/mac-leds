@@ -64,7 +64,7 @@ public final class Preferences {
         }
     }
 
-    /// - Parameter defaults: the store; LedsChecks passes a scratch suite.
+    /// - Parameter defaults: the store; the tests pass a scratch suite.
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         defaults.register(defaults: [

@@ -1,10 +1,12 @@
 import LedsCore
 import SwiftUI
 
-struct SettingsView: View {
+public struct SettingsView: View {
     @Environment(AppModel.self) private var model
 
-    var body: some View {
+    public init() {}
+
+    public var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
             SettingsTabBar(selection: $model.settingsTab)

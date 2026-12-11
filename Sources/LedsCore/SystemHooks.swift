@@ -5,6 +5,11 @@ import ServiceManagement
 public struct ScriptResult: Equatable, Sendable {
     public var status: Int32
     public var stderr: String
+
+    public init(status: Int32, stderr: String) {
+        self.status = status
+        self.stderr = stderr
+    }
 }
 
 /// Runs AppleScript source through /usr/bin/osascript.
@@ -31,6 +36,11 @@ public struct LoginItemControl: Sendable {
     public var isEnabled: @Sendable () -> Bool
     public var setEnabled: @Sendable (Bool) throws -> Void
 
+    public init(isEnabled: @escaping @Sendable () -> Bool, setEnabled: @escaping @Sendable (Bool) throws -> Void) {
+        self.isEnabled = isEnabled
+        self.setEnabled = setEnabled
+    }
+
     public static let mainApp = LoginItemControl(
         isEnabled: { SMAppService.mainApp.status == .enabled },
         setEnabled: { try apply($0, register: SMAppService.mainApp.register, unregister: SMAppService.mainApp.unregister) }
@@ -42,7 +52,7 @@ public struct LoginItemControl: Sendable {
 }
 
 /// Effects outside the app (admin prompts, Finder, login items, the Docker
-/// CLI, the bundled helper). LedsChecks swaps these for recording fakes so
+/// CLI, the bundled helper). The tests swap these for recording fakes so
 /// the services that call them run without touching the Mac.
 public enum SystemHooks {
     nonisolated(unsafe) public static var appleScript: (String) async -> ScriptResult? = { await AppleScript.execute($0) }
