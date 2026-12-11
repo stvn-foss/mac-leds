@@ -7,14 +7,14 @@ import SwiftUI
 /// active app while its menu bar panel is open, so `openWindow` alone leaves
 /// the window behind whatever app was frontmost.
 @MainActor
-enum SettingsPresenter {
+public enum SettingsPresenter {
     static let windowTitle = "Mac Leds Settings"
     static let windowID = "settings"
 
     /// The window hosting the dropdown, recorded by `HostWindowReader`.
-    static weak var dropdownWindow: NSWindow?
+    public static weak var dropdownWindow: NSWindow?
 
-    static var settingsWindow: NSWindow? {
+    public static var settingsWindow: NSWindow? {
         NSApp.windows.first { $0.title == windowTitle }
     }
 

@@ -7,7 +7,6 @@ let package = Package(
     products: [
         .executable(name: "Leds", targets: ["Leds"]),
         .executable(name: "LedsHelper", targets: ["LedsHelper"]),
-        .executable(name: "LedsUITests", targets: ["LedsUITests"]),
     ],
     targets: [
         .target(
@@ -27,11 +26,18 @@ let package = Package(
             dependencies: ["LedsCore", "LedsUI"],
             linkerSettings: [.linkedFramework("IOKit"), .linkedFramework("ServiceManagement")]
         ),
+        // Fake helper, fans, AppleScript and login items for the test targets
+        // only, so the shipped app carries no fake-system switch.
+        .target(
+            name: "LedsTestSupport",
+            dependencies: ["LedsCore"],
+            path: "Tests/LedsTestSupport"
+        ),
         // UI tests drive the real scenes, so they run as an app, not under
         // `swift test`: scripts/uitest.sh.
         .executableTarget(
             name: "LedsUITests",
-            dependencies: ["LedsCore", "LedsUI"],
+            dependencies: ["LedsCore", "LedsUI", "LedsTestSupport"],
             path: "Tests/LedsUITests",
             linkerSettings: [.linkedFramework("ServiceManagement")]
         ),
@@ -40,7 +46,7 @@ let package = Package(
         // binary is built next to the tests, which run it as a child process.
         .testTarget(
             name: "LedsCoreTests",
-            dependencies: ["LedsCore", "LedsHelper"]
+            dependencies: ["LedsCore", "LedsHelper", "LedsTestSupport"]
         ),
     ]
 )

@@ -3,22 +3,22 @@ import LedsCore
 import SwiftUI
 
 /// The values shown in the menu bar, already formatted.
-struct MenuBarSnapshot: Equatable {
-    var cpu: String?
-    var memory: String?
-    var disk: String?
-    var up: String?
-    var down: String?
-    var temperatureCaption: String?
-    var temperature: String?
+public struct MenuBarSnapshot: Equatable {
+    public internal(set) var cpu: String?
+    public internal(set) var memory: String?
+    public internal(set) var disk: String?
+    public internal(set) var up: String?
+    public internal(set) var down: String?
+    public internal(set) var temperatureCaption: String?
+    public internal(set) var temperature: String?
 
-    var isEmpty: Bool { cpu == nil && memory == nil && disk == nil && up == nil && temperature == nil }
+    public var isEmpty: Bool { cpu == nil && memory == nil && disk == nil && up == nil && temperature == nil }
 
     /// Reading every value here, inside the label's `body`, is what registers
     /// the observation dependencies. `ImageRenderer` evaluates its content
     /// outside that tracking, so values read only there never trigger a redraw.
     @MainActor
-    init(model: AppModel) {
+    public init(model: AppModel) {
         let p = model.preferences
         let m = model.monitor
         if p.showCPU { cpu = Format.percent(m.cpu.total) }

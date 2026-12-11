@@ -5,6 +5,11 @@ import ServiceManagement
 public struct ScriptResult: Equatable, Sendable {
     public var status: Int32
     public var stderr: String
+
+    public init(status: Int32, stderr: String) {
+        self.status = status
+        self.stderr = stderr
+    }
 }
 
 /// Runs AppleScript source through /usr/bin/osascript.
@@ -30,6 +35,11 @@ public enum AppleScript {
 public struct LoginItemControl: Sendable {
     public var isEnabled: @Sendable () -> Bool
     public var setEnabled: @Sendable (Bool) throws -> Void
+
+    public init(isEnabled: @escaping @Sendable () -> Bool, setEnabled: @escaping @Sendable (Bool) throws -> Void) {
+        self.isEnabled = isEnabled
+        self.setEnabled = setEnabled
+    }
 
     public static let mainApp = LoginItemControl(
         isEnabled: { SMAppService.mainApp.status == .enabled },

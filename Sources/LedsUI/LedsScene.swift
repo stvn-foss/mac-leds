@@ -1,3 +1,4 @@
+import AppKit
 import LedsCore
 import SwiftUI
 
@@ -26,13 +27,29 @@ public struct LedsScene: Scene {
     }
 }
 
-public extension AppModel {
-    /// The user's model, or with LEDS_FAKE_SYSTEM=1 one wired to the
-    /// simulated helper, fans and scratch settings.
-    static func makeForLaunch() -> AppModel {
-        guard FakeSystem.requested else { return AppModel() }
-        let model = AppModel(preferences: Preferences(defaults: FakeSystem.install()))
-        model.monitor.fanSource = { FakeSystem.fans.fans() }
-        return model
+/// Launch and quit steps shared by the app and the UI-test runner, so the
+/// runner cannot drift from what the app does on start and shutdown.
+@MainActor
+open class LedsAppDelegate: NSObject, NSApplicationDelegate {
+    public private(set) lazy var model: AppModel = makeModel()
+
+    /// The model to run; the app uses the user's settings and hardware.
+    open func makeModel() -> AppModel { AppModel() }
+
+    /// Called once the model has started.
+    open func didStart() {}
+
+    /// Called after fans are back under firmware control, before exit.
+    open func willExit() {}
+
+    public func applicationDidFinishLaunching(_ notification: Notification) {
+        model.start()
+        didStart()
+    }
+
+    public func applicationWillTerminate(_ notification: Notification) {
+        // Never leave fans forced after the app is gone.
+        model.fans.restoreAutoBlocking()
+        willExit()
     }
 }

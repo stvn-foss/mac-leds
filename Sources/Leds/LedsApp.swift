@@ -1,22 +1,13 @@
 import LedsCore
 import LedsUI
-import AppKit
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = AppModel.makeForLaunch()
-
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        model.start()
+final class AppDelegate: LedsAppDelegate {
+    override func didStart() {
         if let dir = Snapshot.outputDirectory {
             Snapshot.run(model: model, into: dir)
         }
-    }
-
-    func applicationWillTerminate(_ notification: Notification) {
-        // Never leave fans forced after the app is gone.
-        model.fans.restoreAutoBlocking()
     }
 }
 

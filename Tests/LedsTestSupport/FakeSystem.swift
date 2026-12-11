@@ -1,4 +1,5 @@
 import Foundation
+import LedsCore
 
 /// Two fans that follow commands instantly, for runs that must not move
 /// the real fans. Thread-safe: the helper engine and the monitor share it.
@@ -42,13 +43,12 @@ public final class SimulatedFans: FanHardware, @unchecked Sendable {
     }
 }
 
-/// `LEDS_FAKE_SYSTEM=1` runs the app against stand-ins for everything
-/// outside it: an in-process helper with simulated fans, a successful
-/// AppleScript runner (no admin prompt, no Finder), in-memory login items,
-/// a scratch settings store and a scratch cleanup folder. `--selftest` and
-/// `--uitest` use it so they can press every control without touching the Mac.
+/// Stand-ins for everything outside the app: an in-process helper with
+/// simulated fans, a successful AppleScript runner (no admin prompt, no
+/// Finder), in-memory login items, a scratch settings store and a scratch
+/// cleanup folder. Test-only: `LedsUITests --fake-system` (the default of
+/// scripts/uitest.sh) and the LedsCore tests link it; the shipped app does not.
 public enum FakeSystem {
-    public static var requested: Bool { ProcessInfo.processInfo.environment["LEDS_FAKE_SYSTEM"] == "1" }
 
     public static let fans = SimulatedFans()
 

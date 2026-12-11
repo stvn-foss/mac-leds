@@ -127,7 +127,7 @@ Tests live in `Tests/` and need only the Command Line Tools (Swift 6+), not Xcod
 | Command | Runs | Needs |
 |---|---|---|
 | `scripts/test.sh` | `Tests/LedsCoreTests` through `swift test` (Swift Testing) | Nothing else; headless, CI-safe |
-| `scripts/uitest.sh` | `Tests/LedsUITests`: `--uitest`, then `--selftest`, against the fake system | A logged-in GUI session |
+| `scripts/uitest.sh [--real]` | `Tests/LedsUITests`: `--uitest`, then `--selftest`; fake system unless `--real` | A logged-in GUI session |
 
 ```bash
 scripts/test.sh
@@ -143,13 +143,9 @@ All of LedsCore (helper protocol and engine, SMC and HID decoding through inject
 scripts/uitest.sh
 ```
 
-`LedsUITests` hosts the app's real dropdown and Settings scenes (from the `LedsUI` library) and presses their controls through its own accessibility tree (the interface VoiceOver uses): fan Auto/Boost/Max, Free up RAM, Clean disk with a category unticked, every Settings tab, and the toggles. It restores every setting it flips. `--selftest` then drives the same model calls the controls make (fan modes, Free up RAM, automation, launch at login). The script runs both against the fake system (`LEDS_FAKE_SYSTEM=1`) and a seeded scratch cleanup folder, so nothing on the Mac changes. The test code is not part of the shipped `Mac Leds.app`.
+`LedsUITests` hosts the app's real dropdown and Settings scenes (from the `LedsUI` library) and presses their controls through its own accessibility tree (the interface VoiceOver uses): fan Auto/Boost/Max, Free up RAM, Clean disk with a category unticked, every Settings tab, and the toggles. It restores every setting it flips. `--selftest` then drives the same model calls the controls make (fan modes, Free up RAM, automation, launch at login). By default the script runs both with `--fake-system` (simulated helper and fans, recorded AppleScript, in-memory login items, scratch settings) and a seeded scratch cleanup folder, so nothing on the Mac changes. It exits 1 if any step failed. The runner, `FakeSystem` and the rest of the test code are not part of the shipped `Mac Leds.app`.
 
-To run the self-test against the real fans and the installed helper (quit the running Leds first), skip the fake system:
-
-```bash
-swift build --product LedsUITests && mkdir -p /tmp/leds-scratch/Library/Caches/demo && LEDS_CLEANUP_ROOT=/tmp/leds-scratch "$(swift build --show-bin-path)/LedsUITests" --selftest
-```
+`scripts/uitest.sh --real` runs the same steps against this Mac: the installed helper, the real fans (Boost/Max, then back to Auto), Free up RAM, and your login item and settings, which it restores. Quit the running Leds first. Disk cleanup still uses the scratch folder.
 
 ```bash
 swift run LedsHelper probe
