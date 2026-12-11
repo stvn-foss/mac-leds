@@ -28,6 +28,7 @@ func seedAgedItem(in dir: URL, name: String, days: Double) {
 
 /// A shell script standing in for the Docker CLI. FAKE_DOCKER_STATE marks a
 /// completed prune; FAKE_DOCKER_EXIT and FAKE_DOCKER_SLEEP simulate failures.
+/// Set them with `withFake`.
 func fakeDocker() -> (script: URL, state: URL) {
     let dir = FileManager.default.temporaryDirectory.appending(path: "leds-docker-\(UUID().uuidString)")
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -35,6 +36,7 @@ func fakeDocker() -> (script: URL, state: URL) {
     let state = dir.appending(path: "pruned")
     let body = """
     #!/bin/sh
+    \(fakeEnvLine)
     [ -n "$FAKE_DOCKER_SLEEP" ] && sleep "$FAKE_DOCKER_SLEEP"
     case "$1 $2" in
       "system df") printf 'Images\\t1GB\\n'; if [ -f "$FAKE_DOCKER_STATE" ]; then printf 'Build Cache\\t0B\\n'; else printf 'Build Cache\\t2GB (40%%)\\n'; fi ;;
@@ -47,34 +49,80 @@ func fakeDocker() -> (script: URL, state: URL) {
     return (script, state)
 }
 
-/// A shell script standing in for the pnpm CLI, and a store holding one
-/// file nothing links to (100 KB) and one a project hard-links (50 KB).
+/// Fake CLIs run with only HOME and PATH (ToolCLI drops everything else),
+/// so they read their knobs from `fake.env` next to the script.
+let fakeEnvLine = #"[ -f "$(dirname "$0")/fake.env" ] && . "$(dirname "$0")/fake.env""#
+
+/// Writes `vars` for the fake CLI at `script`, then runs `body` with cleanup
+/// not redirected (a redirect hides every CLI).
+func withFake<T>(_ script: URL, _ vars: [String: String], _ body: () -> T) -> T {
+    let file = script.deletingLastPathComponent().appending(path: "fake.env")
+    let lines = vars.map { "\($0.key)='\($0.value)'" }.sorted().joined(separator: "\n")
+    FileManager.default.createFile(atPath: file.path, contents: Data(lines.utf8))
+    defer { try? FileManager.default.removeItem(at: file) }
+    return withEnv(["LEDS_CLEANUP_ROOT": nil], body)
+}
+
+/// A shell script standing in for the pnpm CLI, with a store holding:
+/// `orphan` (100 KB, nothing uses it), `used` (50 KB, hard-linked into the
+/// project), `cloned` (80 KB, cloned into the project as pnpm does on
+/// APFS), an index `.json`, and a stray folder and file that prune leaves alone.
+/// The fake prune is pnpm 10's rule: unlink each non-`.json` file directly
+/// under `files/<xx>/` whose link count is 1.
 /// FAKE_PNPM_STORE is what `store path` prints; FAKE_PNPM_EXIT,
-/// FAKE_PNPM_PRUNE_EXIT and FAKE_PNPM_SLEEP simulate failures.
-func fakePnpm() -> (script: URL, store: URL, project: URL) {
+/// FAKE_PNPM_PRUNE_EXIT, FAKE_PNPM_SLEEP (store path) and
+/// FAKE_PNPM_PRUNE_SLEEP simulate failures and slow runs. Each `store path`
+/// call is logged to `asked`; `env` holds the environment it ran with.
+func fakePnpm() -> (script: URL, store: URL, project: URL, asked: URL, env: URL) {
     let fm = FileManager.default
     let dir = fm.temporaryDirectory.appending(path: "leds-pnpm-\(UUID().uuidString)")
     let store = dir.appending(path: "store/v10")
-    let project = dir.appending(path: "project/node_modules/used.js")
-    try? fm.createDirectory(at: store.appending(path: "files/00"), withIntermediateDirectories: true)
-    try? fm.createDirectory(at: store.appending(path: "index/00"), withIntermediateDirectories: true)
-    try? fm.createDirectory(at: project.deletingLastPathComponent(), withIntermediateDirectories: true)
-    fm.createFile(atPath: store.appending(path: "files/00/orphan").path, contents: Data(count: 100_000))
-    fm.createFile(atPath: store.appending(path: "files/00/used").path, contents: Data(count: 50_000))
+    let project = dir.appending(path: "project/node_modules")
+    let files = store.appending(path: "files/00")
+    for d in [files.appending(path: "stray"), store.appending(path: "index/00"), project] {
+        try? fm.createDirectory(at: d, withIntermediateDirectories: true)
+    }
+    fm.createFile(atPath: files.appending(path: "orphan").path, contents: Data(repeating: 1, count: 100_000))
+    fm.createFile(atPath: files.appending(path: "used").path, contents: Data(repeating: 2, count: 50_000))
+    fm.createFile(atPath: files.appending(path: "cloned").path, contents: Data(repeating: 3, count: 80_000))
+    fm.createFile(atPath: files.appending(path: "abc-index.json").path, contents: Data(repeating: 4, count: 10_000))
+    fm.createFile(atPath: files.appending(path: "stray/inner").path, contents: Data(repeating: 5, count: 10_000))
     fm.createFile(atPath: store.appending(path: "index/00/meta.json").path, contents: Data(count: 10_000))
-    try? fm.linkItem(at: store.appending(path: "files/00/used"), to: project)
+    fm.createFile(atPath: store.appending(path: "files/stray").path, contents: Data(count: 10))
+    try? fm.linkItem(at: files.appending(path: "used"), to: project.appending(path: "used.js"))
+    // copyItem clones on APFS: no extra link, blocks shared with the store.
+    try? fm.copyItem(at: files.appending(path: "cloned"), to: project.appending(path: "cloned.js"))
+    sync()
     let script = dir.appending(path: "pnpm")
+    let asked = dir.appending(path: "asked")
+    let env = dir.appending(path: "env")
     let body = """
     #!/bin/sh
-    [ -n "$FAKE_PNPM_SLEEP" ] && sleep "$FAKE_PNPM_SLEEP"
+    \(fakeEnvLine)
     case "$1 $2" in
-      "store path") printf '%s\\n' "$FAKE_PNPM_STORE" ;;
-      "store prune") find "$FAKE_PNPM_STORE/files" -type f -links 1 -delete; exit ${FAKE_PNPM_PRUNE_EXIT:-${FAKE_PNPM_EXIT:-0}} ;;
+      "store path")
+        echo asked >> "\(asked.path)"; env > "\(env.path)"
+        [ -n "$FAKE_PNPM_SLEEP" ] && sleep "$FAKE_PNPM_SLEEP"
+        printf '%s\\n' "$FAKE_PNPM_STORE" ;;
+      "store prune")
+        [ -n "$FAKE_PNPM_PRUNE_SLEEP" ] && sleep "$FAKE_PNPM_PRUNE_SLEEP"
+        find "$FAKE_PNPM_STORE/files" -mindepth 2 -maxdepth 2 -type f -links 1 ! -name '*.json' -delete
+        exit ${FAKE_PNPM_PRUNE_EXIT:-${FAKE_PNPM_EXIT:-0}} ;;
     esac
     exit ${FAKE_PNPM_EXIT:-0}
     """
     fm.createFile(atPath: script.path, contents: Data(body.utf8), attributes: [.posixPermissions: 0o755])
-    return (script, store, project)
+    return (script, store, project, asked, env)
+}
+
+/// Free space readings handed out in order, then the last one again.
+func scriptedVolume(_ readings: [Int64?]) -> @Sendable (URL) -> Int64? {
+    let box = LockedCache<Int, Int>()
+    return { _ in
+        let i = box.value(0) ?? 0
+        box.set(0, i + 1)
+        return readings.isEmpty ? nil : readings[min(i, readings.count - 1)]
+    }
 }
 
 func withEnv<T>(_ vars: [String: String?], _ body: () -> T) -> T {
@@ -109,7 +157,7 @@ func runDiskCleanerChecks() {
     check("Docker measures build cache and dangling images, then prunes them") {
         SystemHooks.dockerCandidates = [docker.script.path]
         defer { SystemHooks.dockerCandidates = nil }
-        return withEnv(["LEDS_CLEANUP_ROOT": nil, "FAKE_DOCKER_STATE": docker.state.path]) {
+        return withFake(docker.script, ["FAKE_DOCKER_STATE": docker.state.path]) {
             let before = DockerCLI.measure()
             let pruned = DockerCLI.prune()
             let after = DockerCLI.measure()
@@ -120,7 +168,7 @@ func runDiskCleanerChecks() {
     check("Docker reports an engine that is not running") {
         SystemHooks.dockerCandidates = [docker.script.path]
         defer { SystemHooks.dockerCandidates = nil }
-        return withEnv(["LEDS_CLEANUP_ROOT": nil, "FAKE_DOCKER_EXIT": "1"]) {
+        return withFake(docker.script, ["FAKE_DOCKER_EXIT": "1"]) {
             DockerCLI.measure() == CategoryScan(bytes: 0, items: 0, readable: false, installed: true) && DockerCLI.prune() == (0, 2)
         }
     }
@@ -128,7 +176,7 @@ func runDiskCleanerChecks() {
         SystemHooks.dockerCandidates = [docker.script.path]
         SystemHooks.dockerTimeout = 0.3
         defer { SystemHooks.dockerCandidates = nil; SystemHooks.dockerTimeout = 30 }
-        return withEnv(["LEDS_CLEANUP_ROOT": nil, "FAKE_DOCKER_SLEEP": "5"]) { !DockerCLI.measure().readable }
+        return withFake(docker.script, ["FAKE_DOCKER_SLEEP": "5"]) { !DockerCLI.measure().readable }
     }
     check("Docker CLI that cannot launch counts as failed") {
         let notExecutable = docker.script.deletingLastPathComponent().appending(path: "broken")
@@ -140,6 +188,23 @@ func runDiskCleanerChecks() {
 
     // MARK: pnpm CLI
 
+    let realVolume = SystemHooks.volumeAvailable
+    /// Each check gets a fresh fake, an empty store-path cache and the real
+    /// volume reading back afterwards.
+    func withPnpm<T>(_ body: ((script: URL, store: URL, project: URL, asked: URL, env: URL)) -> T) -> T {
+        let pnpm = fakePnpm()
+        PnpmCLI.storeCache.removeAll()
+        SystemHooks.pnpmCandidates = [pnpm.script.path]
+        defer {
+            SystemHooks.pnpmCandidates = nil
+            SystemHooks.pnpmTimeout = 30
+            SystemHooks.volumeAvailable = realVolume
+            PnpmCLI.storeCache.removeAll()
+            try? FileManager.default.removeItem(at: pnpm.script.deletingLastPathComponent())
+        }
+        return body(pnpm)
+    }
+
     check("pnpm is not installed when no CLI is found") {
         SystemHooks.pnpmCandidates = ["/nonexistent/pnpm"]
         defer { SystemHooks.pnpmCandidates = nil }
@@ -148,74 +213,144 @@ func runDiskCleanerChecks() {
         }
     }
     check("pnpm is never touched while cleanup is redirected") {
-        let pnpm = fakePnpm()
-        defer { try? FileManager.default.removeItem(at: pnpm.script.deletingLastPathComponent()) }
-        SystemHooks.pnpmCandidates = [pnpm.script.path]
-        defer { SystemHooks.pnpmCandidates = nil }
-        return withEnv(["LEDS_CLEANUP_ROOT": "/tmp/leds-root"]) { PnpmCLI.executable == nil }
+        withPnpm { _ in withEnv(["LEDS_CLEANUP_ROOT": "/tmp/leds-root"]) { PnpmCLI.executable == nil } }
     }
-    check("pnpm default candidates are standard install paths") {
-        withEnv(["LEDS_CLEANUP_ROOT": nil]) {
-            PnpmCLI.executable.map { $0.lastPathComponent == "pnpm" } ?? true
+    check("pnpm looks in standalone, Volta, Homebrew and nvm installs, newest Node first") {
+        let home = FileManager.default.temporaryDirectory.appending(path: "leds-home-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let node = home.appending(path: ".nvm/versions/node")
+        for name in ["v9.11.0", "v20.19.0", "v18.20.8", "system"] {
+            try? FileManager.default.createDirectory(at: node.appending(path: name), withIntermediateDirectories: true)
+        }
+        let h = home.path
+        let expected = [
+            "\(h)/Library/pnpm/pnpm", "\(h)/.local/share/pnpm/pnpm", "\(h)/.volta/bin/pnpm",
+            "/opt/homebrew/bin/pnpm", "/usr/local/bin/pnpm",
+            "\(h)/.nvm/versions/node/v20.19.0/bin/pnpm", "\(h)/.nvm/versions/node/v18.20.8/bin/pnpm",
+            "\(h)/.nvm/versions/node/v9.11.0/bin/pnpm",
+        ]
+        let realHome = FileManager.default.homeDirectoryForCurrentUser.path
+        let found = withEnv(["LEDS_CLEANUP_ROOT": nil]) { PnpmCLI.executable }
+        return PnpmCLI.defaultCandidates(home: h) == expected && PnpmCLI.nvmCandidates(home: "/nonexistent").isEmpty
+            && (found.map { PnpmCLI.defaultCandidates(home: realHome).contains($0.path) } ?? true)
+    }
+    check("pnpm counts what prune removes at the size it frees, cloned files at their unshared size") {
+        withPnpm { pnpm in
+            withFake(pnpm.script, ["FAKE_PNPM_STORE": pnpm.store.path]) {
+                let fm = FileManager.default
+                let files = pnpm.store.appending(path: "files/00")
+                let orphan = FileCleanup.allocatedSize(of: files.appending(path: "orphan"))
+                // The clone shares every block with the store file.
+                let shared = FileCleanup.privateSize(of: files.appending(path: "cloned"))
+                let scan = PnpmCLI.measure()
+                SystemHooks.volumeAvailable = scriptedVolume([1_000_000, 1_000_000 + orphan])
+                let pruned = PnpmCLI.prune()
+                let after = PnpmCLI.measure()
+                let kept = ["used", "abc-index.json", "stray/inner", "../stray"].allSatisfy { fm.fileExists(atPath: files.appending(path: $0).path) }
+                let projectIntact = fm.contents(atPath: pnpm.project.appending(path: "cloned.js").path) == Data(repeating: 3, count: 80_000)
+                    && fm.fileExists(atPath: pnpm.project.appending(path: "used.js").path)
+                return orphan >= 100_000 && shared == 0
+                    && scan == CategoryScan(bytes: orphan, items: 2, readable: true, installed: true)
+                    && pruned == (orphan, 0) && after == CategoryScan(bytes: 0, items: 0, readable: true, installed: true)
+                    && !fm.fileExists(atPath: files.appending(path: "orphan").path)
+                    && !fm.fileExists(atPath: files.appending(path: "cloned").path)
+                    && kept && projectIntact
+            }
         }
     }
-    check("pnpm measures store files nothing links to, then prunes them") {
-        let pnpm = fakePnpm()
-        defer { try? FileManager.default.removeItem(at: pnpm.script.deletingLastPathComponent()) }
-        SystemHooks.pnpmCandidates = [pnpm.script.path]
-        defer { SystemHooks.pnpmCandidates = nil }
-        return withEnv(["LEDS_CLEANUP_ROOT": nil, "FAKE_PNPM_STORE": pnpm.store.path]) {
-            let fm = FileManager.default
-            let orphan = FileCleanup.allocatedSize(of: pnpm.store.appending(path: "files/00/orphan"))
-            let before = PnpmCLI.measure()
-            let pruned = PnpmCLI.prune()
-            let after = PnpmCLI.measure()
-            return before == CategoryScan(bytes: orphan, items: 1, readable: true, installed: true)
-                && orphan >= 100_000 && pruned == (orphan, 0) && after.bytes == 0 && after.readable
-                && !fm.fileExists(atPath: pnpm.store.appending(path: "files/00/orphan").path)
-                && fm.fileExists(atPath: pnpm.store.appending(path: "files/00/used").path)
-                && fm.fileExists(atPath: pnpm.project.path)
+    check("pnpm reports freed space only when the volume can be read, never below zero") {
+        withPnpm { pnpm in
+            withFake(pnpm.script, ["FAKE_PNPM_STORE": pnpm.store.path]) {
+                SystemHooks.volumeAvailable = scriptedVolume([])
+                let unknown = PnpmCLI.prune()
+                SystemHooks.volumeAvailable = scriptedVolume([500, 200])
+                let shrank = PnpmCLI.prune()
+                let real = realVolume(pnpm.store) ?? 0
+                return unknown == (0, 0) && shrank == (0, 0) && real > 0 && realVolume(URL(fileURLWithPath: "/nonexistent/x")) == nil
+            }
+        }
+    }
+    check("pnpm asks for its store once and again after the store is gone") {
+        withPnpm { pnpm in
+            withFake(pnpm.script, ["FAKE_PNPM_STORE": pnpm.store.path]) {
+                SystemHooks.volumeAvailable = scriptedVolume([0])
+                _ = PnpmCLI.measure()
+                _ = PnpmCLI.prune()
+                _ = PnpmCLI.measure()
+                let once = (try? String(contentsOf: pnpm.asked, encoding: .utf8))?.split(separator: "\n").count
+                try? FileManager.default.removeItem(at: pnpm.store)
+                _ = PnpmCLI.measure()
+                let twice = (try? String(contentsOf: pnpm.asked, encoding: .utf8))?.split(separator: "\n").count
+                return once == 1 && twice == 2
+            }
+        }
+    }
+    check("pnpm runs with only HOME and PATH, Apple Silicon Homebrew first") {
+        withPnpm { pnpm in
+            withEnv(["npm_config_store_dir": "/elsewhere"]) {
+                withFake(pnpm.script, ["FAKE_PNPM_STORE": pnpm.store.path]) {
+                    _ = PnpmCLI.measure()
+                    let env = (try? String(contentsOf: pnpm.env, encoding: .utf8)) ?? ""
+                    let dir = pnpm.script.deletingLastPathComponent().path
+                    return !env.contains("npm_config_store_dir") && !env.contains("LEDS_")
+                        && env.contains("HOME=\(FileManager.default.homeDirectoryForCurrentUser.path)\n")
+                        && env.contains("PATH=\(dir):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin\n")
+                        && ToolCLI.environment(for: pnpm.script).keys.sorted() == ["HOME", "PATH"]
+                }
+            }
         }
     }
     check("pnpm counts a store without files as empty") {
-        let pnpm = fakePnpm()
-        defer { try? FileManager.default.removeItem(at: pnpm.script.deletingLastPathComponent()) }
-        SystemHooks.pnpmCandidates = [pnpm.script.path]
-        defer { SystemHooks.pnpmCandidates = nil }
-        return withEnv(["LEDS_CLEANUP_ROOT": nil, "FAKE_PNPM_STORE": pnpm.store.appending(path: "index").path]) {
-            PnpmCLI.measure() == CategoryScan(bytes: 0, items: 0, readable: true, installed: true)
+        withPnpm { pnpm in
+            withFake(pnpm.script, ["FAKE_PNPM_STORE": pnpm.store.appending(path: "index").path]) {
+                PnpmCLI.measure() == CategoryScan(bytes: 0, items: 0, readable: true, installed: true)
+            }
         }
     }
     check("pnpm reports a CLI that cannot name its store") {
-        let pnpm = fakePnpm()
-        defer { try? FileManager.default.removeItem(at: pnpm.script.deletingLastPathComponent()) }
-        SystemHooks.pnpmCandidates = [pnpm.script.path]
-        defer { SystemHooks.pnpmCandidates = nil }
-        let unreadable = CategoryScan(bytes: 0, items: 0, readable: false, installed: true)
-        let failing = withEnv(["LEDS_CLEANUP_ROOT": nil, "FAKE_PNPM_STORE": pnpm.store.path, "FAKE_PNPM_EXIT": "1"]) {
-            PnpmCLI.measure() == unreadable && PnpmCLI.prune() == (0, 1)
+        withPnpm { pnpm in
+            let unreadable = CategoryScan(bytes: 0, items: 0, readable: false, installed: true)
+            let failing = withFake(pnpm.script, ["FAKE_PNPM_STORE": pnpm.store.path, "FAKE_PNPM_EXIT": "1"]) {
+                PnpmCLI.measure() == unreadable && PnpmCLI.prune() == (0, 1)
+            }
+            // An empty or relative answer is not a store either, and nothing is pruned.
+            let empty = withFake(pnpm.script, [:]) { PnpmCLI.measure() == unreadable }
+            let relative = withFake(pnpm.script, ["FAKE_PNPM_STORE": "store/v10"]) { PnpmCLI.measure() == unreadable && PnpmCLI.prune() == (0, 1) }
+            let orphan = pnpm.store.appending(path: "files/00/orphan")
+            return failing && empty && relative && FileManager.default.fileExists(atPath: orphan.path)
         }
-        // An empty or relative answer is not a store either.
-        let empty = withEnv(["LEDS_CLEANUP_ROOT": nil, "FAKE_PNPM_STORE": nil]) { PnpmCLI.measure() == unreadable }
-        let relative = withEnv(["LEDS_CLEANUP_ROOT": nil, "FAKE_PNPM_STORE": "store/v10"]) { PnpmCLI.measure() == unreadable }
-        return failing && empty && relative
     }
     check("pnpm counts a failed prune") {
-        let pnpm = fakePnpm()
-        defer { try? FileManager.default.removeItem(at: pnpm.script.deletingLastPathComponent()) }
-        SystemHooks.pnpmCandidates = [pnpm.script.path]
-        defer { SystemHooks.pnpmCandidates = nil }
-        return withEnv(["LEDS_CLEANUP_ROOT": nil, "FAKE_PNPM_STORE": pnpm.store.appending(path: "index").path, "FAKE_PNPM_PRUNE_EXIT": "1"]) {
-            PnpmCLI.prune() == (0, 1)
+        withPnpm { pnpm in
+            withFake(pnpm.script, ["FAKE_PNPM_STORE": pnpm.store.appending(path: "index").path, "FAKE_PNPM_PRUNE_EXIT": "1"]) {
+                SystemHooks.volumeAvailable = scriptedVolume([100])
+                return PnpmCLI.prune() == (0, 1)
+            }
         }
     }
-    check("pnpm CLI calls time out") {
-        let pnpm = fakePnpm()
-        defer { try? FileManager.default.removeItem(at: pnpm.script.deletingLastPathComponent()) }
-        SystemHooks.pnpmCandidates = [pnpm.script.path]
-        SystemHooks.pnpmTimeout = 0.3
-        defer { SystemHooks.pnpmCandidates = nil; SystemHooks.pnpmTimeout = 120 }
-        return withEnv(["LEDS_CLEANUP_ROOT": nil, "FAKE_PNPM_STORE": pnpm.store.path, "FAKE_PNPM_SLEEP": "5"]) { !PnpmCLI.measure().readable }
+    check("pnpm store path times out, prune runs to the end") {
+        withPnpm { pnpm in
+            SystemHooks.pnpmTimeout = 0.3
+            let slowPath = withFake(pnpm.script, ["FAKE_PNPM_STORE": pnpm.store.path, "FAKE_PNPM_SLEEP": "5"]) { !PnpmCLI.measure().readable }
+            let slowPrune = withFake(pnpm.script, ["FAKE_PNPM_STORE": pnpm.store.path, "FAKE_PNPM_PRUNE_SLEEP": "1"]) {
+                SystemHooks.volumeAvailable = scriptedVolume([0])
+                return PnpmCLI.prune() == (0, 0)
+                    && !FileManager.default.fileExists(atPath: pnpm.store.appending(path: "files/00/orphan").path)
+            }
+            return slowPath && slowPrune
+        }
+    }
+    check("pnpm counts the allocated size where the volume reports no unshared size") {
+        withPnpm { pnpm in
+            let files = pnpm.store.appending(path: "files")
+            let allocated = ["orphan", "cloned"].map { FileCleanup.allocatedSize(of: files.appending(path: "00/\($0)")) }.reduce(0, +)
+            let u = PnpmCLI.unreferenced(in: files, unshared: { _ in nil })
+            return u.items == 2 && u.bytes == allocated
+        }
+    }
+    check("FileCleanup has no unshared size for a missing file or a volume without clones") {
+        FileCleanup.privateSize(of: URL(fileURLWithPath: "/nonexistent/file")) == nil
+            && FileCleanup.privateSize(of: URL(fileURLWithPath: "/dev/null")) == nil
     }
 
     // MARK: DiskCleaner
@@ -361,6 +496,24 @@ func runDiskCleanerChecks() {
                 return c.scans[.userCaches]?.items == 1 && asked >= 3 && !c.scanning
             }
         }
+        check("DiskCleaner measures a category again when its age changes while measuring") {
+            let root = seededCleanupRoot()
+            defer { try? FileManager.default.removeItem(at: root) }
+            seedAgedItem(in: root.appending(path: "Library/Caches"), name: "stale", days: 20)
+            return withEnv(["LEDS_CLEANUP_ROOT": root.path]) {
+                let c = DiskCleaner()
+                var asked = 0
+                // The first read (before measuring) sees no age; the pick
+                // lands while the files are measured.
+                c.minimumAge = { category in
+                    guard category == .userCaches else { return category.defaultAge }
+                    asked += 1
+                    return asked == 1 ? .none : .weeks2
+                }
+                _ = runAsync { await c.scan([.userCaches, .logs]) }
+                return c.scans[.userCaches]?.items == 1 && c.scans[.logs]?.items == 1 && asked == 4
+            }
+        }
         check("DiskCleaner runs one scan at a time") {
             let c = DiskCleaner()
             let done = AsyncBox<Int>()
@@ -381,16 +534,31 @@ func runDiskCleanerChecks() {
             }
         }
         check("DiskCleaner delegates pnpm to its CLI") {
-            let pnpm = fakePnpm()
-            defer { try? FileManager.default.removeItem(at: pnpm.script.deletingLastPathComponent()) }
-            SystemHooks.pnpmCandidates = [pnpm.script.path]
-            defer { SystemHooks.pnpmCandidates = nil }
-            return withEnv(["LEDS_CLEANUP_ROOT": nil, "FAKE_PNPM_STORE": pnpm.store.path]) {
-                // An age is ignored: pnpm decides what is unreferenced.
-                let scan = DiskCleaner.measure(.pnpm, minimumAge: .month)
-                let removed = DiskCleaner.delete(.pnpm, minimumAge: .month)
-                return scan.installed && scan.items == 1 && removed.bytes == scan.bytes && removed.failed == 0
-                    && FileManager.default.fileExists(atPath: pnpm.project.path)
+            withPnpm { pnpm in
+                withFake(pnpm.script, ["FAKE_PNPM_STORE": pnpm.store.path]) {
+                    SystemHooks.volumeAvailable = scriptedVolume([0, 4_096])
+                    // An age is ignored: pnpm decides what is unreferenced.
+                    let scan = DiskCleaner.measure(.pnpm, minimumAge: .month)
+                    let removed = DiskCleaner.delete(.pnpm, minimumAge: .month)
+                    return scan.installed && scan.items == 2 && removed == (4_096, 0)
+                        && FileManager.default.fileExists(atPath: pnpm.project.appending(path: "used.js").path)
+                }
+            }
+        }
+        check("DiskCleaner measures only the categories asked for and keeps the rest") {
+            let root = seededCleanupRoot()
+            defer { try? FileManager.default.removeItem(at: root) }
+            return withEnv(["LEDS_CLEANUP_ROOT": root.path]) {
+                let c = DiskCleaner()
+                _ = runAsync { await c.scan() }
+                let logs = c.scans[.logs]
+                seedAgedItem(in: root.appending(path: "Library/Logs"), name: "new", days: 0)
+                seedAgedItem(in: root.appending(path: "Library/Caches"), name: "new", days: 0)
+                _ = runAsync { await c.scan([.userCaches]) }
+                let partial = c.scans[.logs] == logs && c.scans[.userCaches]?.items == 2
+                // A clean measures what it cleaned, not every tool.
+                _ = runAsync { await c.clean([.logs]) }
+                return partial && c.scans[.logs]?.items == 0 && c.scans[.userCaches]?.items == 2 && c.scans.count == CleanupCategory.allCases.count
             }
         }
     }

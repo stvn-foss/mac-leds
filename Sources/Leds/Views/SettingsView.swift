@@ -381,7 +381,7 @@ private struct CleanupTab: View {
                             prefs.cleanupMinimumAges[c] = age
                             // Sizes above count only what is old enough. A scan
                             // already running picks the new age up itself.
-                            Task { await model.diskCleaner.scan() }
+                            Task { await model.diskCleaner.scan([c]) }
                         }
                     )) {
                         ForEach(CleanupAge.allCases) { Text($0.label).tag($0) }

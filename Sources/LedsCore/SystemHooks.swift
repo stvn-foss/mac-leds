@@ -53,8 +53,13 @@ public enum SystemHooks {
     nonisolated(unsafe) public static var dockerTimeout: TimeInterval = 30
     /// Where to look for the pnpm CLI; nil uses the standard install locations.
     nonisolated(unsafe) public static var pnpmCandidates: [String]?
-    /// Seconds a pnpm CLI call may run; pruning a large store deletes many files.
-    nonisolated(unsafe) public static var pnpmTimeout: TimeInterval = 120
+    /// Seconds `pnpm store path` may run; `store prune` has no limit.
+    nonisolated(unsafe) public static var pnpmTimeout: TimeInterval = 30
+    /// Free bytes on the volume holding a path, as macOS offers it for
+    /// important data; nil when unknown.
+    nonisolated(unsafe) public static var volumeAvailable: @Sendable (URL) -> Int64? = {
+        try? $0.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+    }
     /// Replaces the helper socket when set (fake-system runs).
     nonisolated(unsafe) public static var helperTransport: ((HelperCommand, Int) throws -> String)?
     /// LedsHelper binary to install; nil uses the one inside the app bundle.
