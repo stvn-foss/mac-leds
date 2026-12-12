@@ -4,7 +4,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CONFIG="${CONFIG:-release}"
-VERSION="${VERSION:-1.0.0}"
+# Single source of the release version: bump the VERSION file, not this script.
+VERSION="${VERSION:-$(tr -d "[:space:]" < "$ROOT/VERSION")}"
 APP="$ROOT/dist/Mac Leds.app"
 
 cd "$ROOT"
