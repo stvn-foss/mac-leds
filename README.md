@@ -138,7 +138,7 @@ Developer ID signature, notarization and stapling, so the app opens on any Mac. 
    ```
 2. Build, sign, notarize and staple (usually 1–5 minutes):
    ```bash
-   SIGN_ID="Developer ID Application: SUPREMETECH COMPANY LIMITED (C9MWYPX772)" NOTARY_PROFILE=leds-notary VERSION=1.0.0 scripts/bundle.sh
+   SIGN_ID="Developer ID Application: SUPREMETECH COMPANY LIMITED (C9MWYPX772)" NOTARY_PROFILE=leds-notary VERSION=1.1.0 scripts/bundle.sh
    ```
    Output: `dist/Mac Leds.app` and `dist/Mac-Leds-<version>.zip`, the file to publish.
 
@@ -146,7 +146,7 @@ Developer ID signature, notarization and stapling, so the app opens on any Mac. 
 |---|---|
 | `SIGN_ID` | Unset: ad-hoc. Set: Developer ID with Hardened Runtime and secure timestamp |
 | `NOTARY_PROFILE` | Notarize, staple and re-zip. Requires `SIGN_ID` |
-| `VERSION` | Bundle version and zip name. Default `1.0.0` |
+| `VERSION` | Bundle version and zip name. Default `1.1.0` |
 | `CONFIG` | Swift build configuration. Default `release` |
 
 ### Verify
