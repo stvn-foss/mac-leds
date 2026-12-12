@@ -161,7 +161,7 @@ Releases are immutable: a published tag name can never be reused, even after del
    SIGN_ID="Developer ID Application: SUPREMETECH COMPANY LIMITED (C9MWYPX772)" NOTARY_PROFILE=leds-notary scripts/bundle.sh
    ```
    Output: `dist/Mac Leds.app` and `dist/Mac-Leds-<version>.zip`, the file to publish.
-5. Run every check in [Verify](#verify), then open the app and confirm the About tab shows `<version>`.
+5. Run every check in [Verify](#verify-1), then open the app and confirm the About tab shows `<version>`.
 6. Tag the merge commit and push the tag:
    ```bash
    git tag -a v<version> -m "Mac Leds <version>" && git push origin v<version>
