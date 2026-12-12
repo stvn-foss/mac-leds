@@ -4,7 +4,7 @@ macOS menu bar monitor for CPU, memory, disk, network and temperatures, with one
 
 - [Install](#install)
 - [Build and test locally](#build-and-test-locally)
-- [Release build (signed and notarized)](#release-build-signed-and-notarized)
+- [Release](#release)
 - [How it works](#how-it-works)
 - [License](#license)
 
@@ -117,9 +117,11 @@ swift run LedsHelper probe
 | `uitest.sh` steps fail on presses | Run it from a logged-in desktop session, not over SSH |
 | `uitest.sh --real` fan steps fail | Install the helper and quit any other fan tool |
 
-## Release build (signed and notarized)
+## Release
 
-Developer ID signature, notarization and stapling, so the app opens on any Mac. Not for the Mac App Store: Leds is unsandboxed by design (SMC writes, root helper).
+Developer ID signature, notarization and stapling, so the app opens on any Mac, published as a GitHub release. Not for the Mac App Store: Leds is unsandboxed by design (SMC writes, root helper).
+
+The version lives in [VERSION](VERSION) at the repo root. `scripts/bundle.sh` reads it; never edit the script to bump.
 
 ### Prerequisites
 
@@ -129,24 +131,52 @@ Developer ID signature, notarization and stapling, so the app opens on any Mac. 
   security find-identity -v -p codesigning | grep "Developer ID Application"
   ```
 - An app-specific password for your Apple ID (account.apple.com → Sign-In and Security).
+- `gh` signed in with permission to push tags and create releases.
+- Notary credentials stored once per machine:
+  ```bash
+  xcrun notarytool store-credentials leds-notary --apple-id <apple-id> --team-id C9MWYPX772 --password <app-specific-password>
+  ```
 
 ### Steps
 
-1. Store notary credentials (once per machine):
+Releases are immutable: a published tag name can never be reused, even after deleting the release. Tag only the merged commit, and only after the build passes Verify.
+
+1. Bump the version on a branch and open a PR (semver: new user-facing feature → minor, fixes only → patch):
    ```bash
-   xcrun notarytool store-credentials leds-notary --apple-id <apple-id> --team-id C9MWYPX772 --password <app-specific-password>
+   git checkout -b release/<version> && echo <version> > VERSION && git commit -am "Bump version to <version>" && git push -u origin release/<version>
    ```
-2. Build, sign, notarize and staple (usually 1–5 minutes):
+   ```bash
+   gh pr create -B master -t "Release <version>"
+   ```
+2. After review, merge the PR and build from the merge commit:
+   ```bash
+   git checkout master && git pull
+   ```
+3. Run the tests:
+   ```bash
+   scripts/test.sh
+   ```
+4. Build, sign, notarize and staple (usually 1–5 minutes):
    ```bash
    SIGN_ID="Developer ID Application: SUPREMETECH COMPANY LIMITED (C9MWYPX772)" NOTARY_PROFILE=leds-notary scripts/bundle.sh
    ```
    Output: `dist/Mac Leds.app` and `dist/Mac-Leds-<version>.zip`, the file to publish.
+5. Run every check in [Verify](#verify), then open the app and confirm the About tab shows `<version>`.
+6. Tag the merge commit and push the tag:
+   ```bash
+   git tag -a v<version> -m "Mac Leds <version>" && git push origin v<version>
+   ```
+7. Publish the release with the zip, changes since the last tag and the zip's SHA-256 (`shasum -a 256 dist/Mac-Leds-<version>.zip`):
+   ```bash
+   gh release create v<version> dist/Mac-Leds-<version>.zip --verify-tag -t "Mac Leds <version>" --notes-file <notes.md>
+   ```
+   `git log --oneline v<previous>..v<version>` lists the changes.
 
 | Variable | Effect |
 |---|---|
 | `SIGN_ID` | Unset: ad-hoc. Set: Developer ID with Hardened Runtime and secure timestamp |
 | `NOTARY_PROFILE` | Notarize, staple and re-zip. Requires `SIGN_ID` |
-| `VERSION` | Bundle version and zip name. Overrides the `VERSION` file at the repo root |
+| `VERSION` | Bundle version and zip name for one build. Default: the `VERSION` file |
 | `CONFIG` | Swift build configuration. Default `release` |
 
 ### Verify
@@ -159,7 +189,11 @@ spctl -a -vvv -t exec "dist/Mac Leds.app"
 xcrun stapler validate "dist/Mac Leds.app"
 ```
 
-Expect `accepted` and `source=Notarized Developer ID`.
+```bash
+defaults read "$PWD/dist/Mac Leds.app/Contents/Info" CFBundleShortVersionString
+```
+
+Expect `accepted`, `source=Notarized Developer ID`, a validated ticket, and the version from `VERSION`. After publishing, `gh release download v<version>` and compare its SHA-256 with the one in the notes.
 
 ### Troubleshoot
 
@@ -169,6 +203,8 @@ Expect `accepted` and `source=Notarized Developer ID`.
 | Keychain prompt for every signature | Click **Always Allow**, or run `security unlock-keychain` first |
 | Notarization `Invalid` | `xcrun notarytool log <submission-id> --keychain-profile leds-notary` lists the failing binaries |
 | `HTTP 401` from notarytool | Wrong team ID or revoked password; redo step 1 |
+| `GH013 … creations being restricted` on tag push | The tag name belonged to a deleted release and is blocked for good; bump to the next patch version and start again at step 1 |
+| `GH013 … Cannot update this protected ref` | Tags cannot be moved; never tag before the PR is merged |
 | `spctl` says `rejected` | Ticket not stapled or bundle edited after signing; rebuild with the script |
 | Trash cleanup fails only when signed | `codesign -d --entitlements - "dist/Mac Leds.app"` must show `com.apple.security.automation.apple-events` |
 
