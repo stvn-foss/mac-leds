@@ -1,5 +1,6 @@
 import Foundation
 @testable import LedsCore
+import LedsTestSupport
 
 @MainActor
 func makeModel() -> AppModel {
@@ -190,9 +191,6 @@ func runSimulatedFanChecks() {
         let set = (try? f.setFan(5, rpm: 1)) == nil
         let auto = (try? f.setFanAuto(-1)) == nil
         return set && auto && f.fans().count == 2
-    }
-    check("fake system reads LEDS_FAKE_SYSTEM") {
-        withEnv(["LEDS_FAKE_SYSTEM": "1"]) { FakeSystem.requested } && withEnv(["LEDS_FAKE_SYSTEM": nil]) { !FakeSystem.requested }
     }
     check("fake system installs stand-ins and restores nothing real") {
         let saved = (SystemHooks.appleScript, SystemHooks.loginItem, SystemHooks.bundledHelper, SystemHooks.helperTransport)

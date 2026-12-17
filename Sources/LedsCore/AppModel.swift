@@ -59,7 +59,7 @@ public final class AppModel {
         self.init(preferences: Preferences())
     }
 
-    /// - Parameter preferences: LedsChecks passes a scratch store so the user's settings stay untouched.
+    /// - Parameter preferences: the tests pass a scratch store so the user's settings stay untouched.
     public init(preferences: Preferences) {
         self.preferences = preferences
         fans = FanController(helper: helper)

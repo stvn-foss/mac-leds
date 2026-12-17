@@ -228,7 +228,7 @@ func runHelperClientChecks() {
             return running && m.state == .running
         }
         check("HelperManager install reports a missing bundled helper") {
-            // LedsChecks is not an app bundle, so the default location has no helper.
+            // The test runner is not an app bundle, so the default location has no helper.
             SystemHooks.bundledHelper = nil
             let m = HelperManager()
             _ = runAsync { await m.install() }

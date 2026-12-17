@@ -1,11 +1,16 @@
 import Foundation
 import LedsCore
 
-// Runs the LedsHelper binary built next to LedsChecks as a child process.
+// Runs the LedsHelper binary built next to the tests as a child process.
 // The daemon listens on a scratch socket (LEDS_HELPER_SOCKET) so no root
 // is needed; fan writes then fail with ERR, which is the unprivileged path.
 
-let helperBinary = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appending(path: "LedsHelper")
+private final class BundleMarker {}
+
+/// LedsHelper (a test dependency) is built into the products folder that
+/// holds LedsCoreTests.xctest.
+let helperBinary = Bundle(for: BundleMarker.self).bundleURL
+    .deletingLastPathComponent().appending(path: "LedsHelper")
 
 struct ChildResult {
     var status: Int32
@@ -66,7 +71,8 @@ func startDaemon(uid: String, socket path: String) -> Process? {
     guard (try? p.run()) != nil else { return nil }
     let deadline = Date().addingTimeInterval(5)
     while Date() < deadline {
-        if FileManager.default.fileExists(atPath: path) { return p }
+        // The socket file appears at bind(), before listen(): wait for a reply.
+        if socketRequest(path, "PING\n") != nil { return p }
         usleep(20_000)
     }
     p.terminate()
@@ -80,7 +86,7 @@ func scratchSocket() -> String {
 
 func runHelperDaemonChecks() {
     guard FileManager.default.isExecutableFile(atPath: helperBinary.path) else {
-        check("helper binary is built next to LedsChecks") { false }
+        check("helper binary is built next to the tests") { false }
         return
     }
     let me = String(getuid())

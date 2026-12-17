@@ -1,5 +1,6 @@
 import Foundation
 @testable import LedsCore
+import LedsTestSupport
 
 func proc(_ pid: Int32, _ path: String, cpu: UInt64, mem: UInt64 = 0, start: UInt64 = 1, disk: UInt64 = 0) -> ProcessRaw {
     ProcessRaw(pid: pid, startTime: start, name: (path as NSString).lastPathComponent, path: path,
@@ -57,7 +58,7 @@ func runProcessChecks() {
         return s.sample().map(\.name) == ["b", "a"]
     }
     check("live: reads own process with a footprint") {
-        ProcessSampler.read(getpid()).map { $0.footprint > 0 && $0.path.hasSuffix("LedsChecks") } ?? false
+        ProcessSampler.read(getpid()).map { $0.footprint > 0 && $0.path == Bundle.main.executableURL?.resolvingSymlinksInPath().path } ?? false
     }
     let start = Date()
     let all = ProcessSampler.readAll()

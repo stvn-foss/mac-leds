@@ -1,5 +1,6 @@
 import AppKit
 import LedsCore
+import LedsTestSupport
 import ServiceManagement
 
 /// `Leds --selftest` drives the same model calls the dropdown and settings
@@ -11,7 +12,7 @@ import ServiceManagement
 enum SelfTest {
     static var requested: Bool { CommandLine.arguments.contains("--selftest") }
 
-    private static var failures = 0
+    private(set) static var failures = 0
 
     private static func report(_ ok: Bool, _ name: String, _ detail: String) {
         if !ok { failures += 1 }
@@ -114,7 +115,7 @@ enum SelfTest {
             model.setLaunchAtLogin(true)
             let status = SMAppService.mainApp.status
             // Fake-system runs keep login items in memory; check the model instead.
-            let registered = FakeSystem.requested ? model.launchAtLogin : status == .enabled || status == .requiresApproval
+            let registered = RunnerOptions.fakeSystem ? model.launchAtLogin : status == .enabled || status == .requiresApproval
             if !wasEnabled { model.setLaunchAtLogin(false) }
             report(registered, "launch at login", "status after register: \(status == .enabled ? "enabled" : status == .requiresApproval ? "requires approval" : "\(status.rawValue)")\(model.launchAtLoginError.map { " error: \($0)" } ?? ""); restored to \(wasEnabled ? "on" : "off") → now \(SMAppService.mainApp.status == .enabled ? "on" : "off")")
 

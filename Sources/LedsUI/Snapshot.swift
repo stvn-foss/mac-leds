@@ -6,14 +6,14 @@ import SwiftUI
 /// settings tab to PNG files after a few samples, then quits. Used to
 /// review layout without screen-recording permission.
 @MainActor
-enum Snapshot {
-    static var outputDirectory: URL? {
+public enum Snapshot {
+    public static var outputDirectory: URL? {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count else { return nil }
         return URL(fileURLWithPath: args[i + 1])
     }
 
-    static func run(model: AppModel, into dir: URL) {
+    public static func run(model: AppModel, into dir: URL) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         // Offscreen renders never fire onAppear; sample processes every
         // tick so the top-consumers list has CPU deltas by render time.

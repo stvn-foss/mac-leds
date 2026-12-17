@@ -620,6 +620,28 @@ func runCoreCoverageChecks() {
         return r.failed == 0 && !fm.fileExists(atPath: dir.appending(path: "stale").path)
             && fm.fileExists(atPath: dir.appending(path: "live/deep/a").path)
     }
+    check("FileCleanup age walk does not follow a symbolic link to a recent folder") {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appending(path: "leds-link-\(UUID().uuidString)")
+        let outside = fm.temporaryDirectory.appending(path: "leds-link-target-\(UUID().uuidString)")
+        defer {
+            try? fm.removeItem(at: dir)
+            try? fm.removeItem(at: outside)
+        }
+        try? fm.createDirectory(at: dir.appending(path: "stale"), withIntermediateDirectories: true)
+        try? fm.createDirectory(at: outside, withIntermediateDirectories: true)
+        fm.createFile(atPath: outside.appending(path: "fresh").path, contents: Data("x".utf8))
+        let link = dir.appending(path: "stale/link")
+        try? fm.createSymbolicLink(at: link, withDestinationURL: outside)
+        // setAttributes follows links, so the link's own date needs lutimes.
+        let old = Date().addingTimeInterval(-10 * 86_400).timeIntervalSince1970
+        var times = [timeval(tv_sec: Int(old), tv_usec: 0), timeval(tv_sec: Int(old), tv_usec: 0)]
+        let aged = lutimes(link.path, &times) == 0
+        try? fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: old)], ofItemAtPath: dir.appending(path: "stale").path)
+        let r = FileCleanup.removeContents(of: [dir], minimumAge: 3 * 86_400)
+        return aged && r.failed == 0 && !fm.fileExists(atPath: dir.appending(path: "stale").path)
+            && fm.fileExists(atPath: outside.appending(path: "fresh").path)
+    }
     check("FileCleanup treats an item without a date as old") {
         FileCleanup.eligible(URL(fileURLWithPath: "/nonexistent-\(UUID().uuidString)"), minimumAge: 1, now: Date())
     }

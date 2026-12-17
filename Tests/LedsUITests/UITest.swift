@@ -1,5 +1,7 @@
 import AppKit
 import LedsCore
+import LedsTestSupport
+import LedsUI
 import SwiftUI
 
 /// `Leds --uitest` shows the real dropdown and Settings views in windows and
@@ -13,7 +15,7 @@ enum UITest {
     /// `--uitest safe` skips steps with effects outside the app: the launch-at-login
     /// toggle and Free up RAM without the helper (which shows an admin prompt).
     static var safe: Bool { CommandLine.arguments.contains("safe") }
-    private static var failures = 0
+    private(set) static var failures = 0
     private static var windows: [NSWindow] = []
 
     private static func report(_ ok: Bool, _ name: String, _ detail: String) {
@@ -125,7 +127,7 @@ enum UITest {
             await settingsControls(model: model)
             await settingsTabsAndOptions(model: model)
             await settingsButton(popover)
-            if FakeSystem.requested { await fakeSystemFlows(model: model) }
+            if RunnerOptions.fakeSystem { await fakeSystemFlows(model: model) }
             // Last: its extra dropdown window replaces the one SettingsPresenter hides.
             await withoutHelper(model: model)
 
@@ -454,7 +456,7 @@ enum UITest {
         // Only press Install when no helper is bundled: then it reports the
         // missing file. With a bundled helper it would ask for a password.
         let bundled = Bundle.main.bundleURL.appending(path: "Contents/MacOS/LedsHelper")
-        if FakeSystem.requested {
+        if RunnerOptions.fakeSystem {
             // The fake AppleScript runner accepts the install script without a prompt.
             model.helper.lastError = nil
             let pressed = press(w, role: .button, "Install Helper")
