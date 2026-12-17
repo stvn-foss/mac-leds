@@ -47,6 +47,24 @@ public enum FileCleanup {
         return true
     }
 
+    /// Bytes of a file's blocks that no APFS clone shares: what deleting it
+    /// frees. nil when the file is missing or its volume does not report it
+    /// (not APFS).
+    public static func privateSize(of url: URL) -> Int64? {
+        var request = attrlist()
+        request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        request.forkattr = attrgroup_t(ATTR_CMNEXT_PRIVATESIZE)
+        // A UInt32 length, then the off_t packed right after it (unaligned).
+        var buffer = [UInt8](repeating: 0, count: 16)
+        let status = buffer.withUnsafeMutableBytes {
+            getattrlist(url.path, &request, $0.baseAddress, $0.count, UInt32(FSOPT_ATTR_CMN_EXTENDED | FSOPT_NOFOLLOW))
+        }
+        return buffer.withUnsafeBytes { raw in
+            guard status == 0, raw.load(as: UInt32.self) >= 12 else { return nil }
+            return raw.loadUnaligned(fromByteOffset: 4, as: Int64.self)
+        }
+    }
+
     /// On-disk (allocated) size, the figure Finder's "size on disk" and `du` report.
     public static func allocatedSize(of url: URL) -> Int64 {
         let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isSymbolicLinkKey, .isDirectoryKey]
