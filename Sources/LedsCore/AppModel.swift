@@ -75,6 +75,7 @@ public final class AppModel {
 
     public func applyInterval() {
         monitor.includeAllSensors = preferences.monitorAllSensors
+        monitor.temperatureGroups = Self.backgroundTemperatureGroups(preferences)
         let viaHelper = helper.isReady
         if viaHelper != (monitor.processSource != nil) {
             monitor.processSource = viaHelper ? HelperManager.processes : nil
@@ -82,6 +83,14 @@ public final class AppModel {
         guard appliedInterval != preferences.refreshInterval else { return }
         appliedInterval = preferences.refreshInterval
         monitor.start(interval: preferences.refreshInterval)
+    }
+
+    /// Groups needed with no window open: the menu bar item and the fan trigger.
+    static func backgroundTemperatureGroups(_ p: Preferences) -> Set<TemperatureGroup> {
+        var groups: Set<TemperatureGroup> = []
+        if p.showTemperature { groups.insert(p.menuBarTemperature) }
+        if p.fanTriggerEnabled { groups.insert(p.fanTriggerSensor) }
+        return groups
     }
 
     public func setLaunchAtLogin(_ enabled: Bool) {

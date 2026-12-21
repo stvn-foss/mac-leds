@@ -25,7 +25,11 @@ public struct PopoverView: View {
             // A detached update reports nil; keep the last real host window.
             if let window { SettingsPresenter.dropdownWindow = window }
         })
-        .onAppear { model.helper.refresh() }
+        .onAppear {
+            model.helper.refresh()
+            model.monitor.beginFullTemperatures()
+        }
+        .onDisappear { model.monitor.endFullTemperatures() }
     }
 
     private var header: some View {

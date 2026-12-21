@@ -25,7 +25,7 @@ public final class SystemMonitor {
     public private(set) var processesIncludeSystem = false
     /// Reads processes through the root helper; set while the helper is ready.
     @ObservationIgnored public var processSource: (@Sendable () -> [ProcessRaw]?)?
-    @ObservationIgnored public var backgroundProcessInterval: TimeInterval = 10
+    @ObservationIgnored public var backgroundProcessInterval: TimeInterval = 30
 
     public private(set) var cpuHistory = History()
     public private(set) var memoryHistory = History()
@@ -34,6 +34,22 @@ public final class SystemMonitor {
 
     /// The Sensors tab needs every sensor; the menu bar only needs groups.
     public var includeAllSensors = false
+    /// Groups read while no full view is open (menu bar item, automation);
+    /// nil reads every group.
+    @ObservationIgnored public var temperatureGroups: Set<TemperatureGroup>?
+    /// Open views that show every temperature group (popover, Settings).
+    @ObservationIgnored private var fullTemperatureViewers = 0
+
+    /// A view that shows every temperature group appeared. Samples at once
+    /// so it does not show blanks until the next tick.
+    public func beginFullTemperatures() {
+        fullTemperatureViewers += 1
+        if fullTemperatureViewers == 1, timer != nil { tick() }
+    }
+
+    public func endFullTemperatures() {
+        fullTemperatureViewers = max(0, fullTemperatureViewers - 1)
+    }
 
     /// Replaces the SMC as the source of fan readings (fake-system runs).
     @ObservationIgnored public var fanSource: (@Sendable () -> [FanInfo])?
@@ -88,6 +104,7 @@ public final class SystemMonitor {
         guard !inFlight else { return }
         inFlight = true
         let includeAll = includeAllSensors
+        let groups = fullTemperatureViewers > 0 ? nil : temperatureGroups
         let smc = smc
         let fanSource = fanSource
         let reader = temperatureReader
@@ -103,7 +120,7 @@ public final class SystemMonitor {
             let memory = memorySampler.sample()
             let disk = diskSampler.sample()
             let network = networkSampler.sample()
-            let temps = reader?.read(includeAllSensors: includeAll) ?? TemperatureReading()
+            let temps = reader?.read(includeAllSensors: includeAll, groups: groups) ?? TemperatureReading()
             let fans = fanSource?() ?? smc?.fans() ?? []
             let rooted = readProcesses ? processSource?() : nil
             let apps = readProcesses ? processSampler.sample(processes: rooted) : nil

@@ -27,6 +27,8 @@ public struct SettingsView: View {
         .font(.system(size: 12))
         .frame(width: 460, height: 560)
         .onChange(of: model.preferences.monitorAllSensors) { model.applyInterval() }
+        .onAppear { model.monitor.beginFullTemperatures() }
+        .onDisappear { model.monitor.endFullTemperatures() }
     }
 }
 
