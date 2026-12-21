@@ -68,10 +68,13 @@ public final class SystemMonitor {
     public func start(interval: Double) {
         timer?.invalidate()
         tick()
-        let t = Timer(timeInterval: max(0.5, interval), repeats: true) { [weak self] _ in
+        let period = max(0.5, interval)
+        let t = Timer(timeInterval: period, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
-        t.tolerance = interval * 0.1
+        // Wide tolerance lets the OS coalesce this wakeup with others; sample
+        // timing jitter is invisible in a menu bar readout.
+        t.tolerance = period * 0.5
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
