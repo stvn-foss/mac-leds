@@ -16,7 +16,7 @@
 | Threads | 7–8 | 3 | 2–3 |
 | Cumulative CPU over the 40 h before profiling | 44 s (0.03 %) | 0.6 s | **240 s** |
 | CPU during the 17 min profile | +4.6 s (0.45 %) | +0.03 s | **+17.5 s (1.7 %)** |
-| Idle wakeups (`top`, per 10 s) | **~1,500 (~150/s)** | ~65 | ~75 |
+| Idle wakeups (`top` IDLEW, a cumulative counter) | 1,410 → 1,534 in about 17 min (~0.1/s) | not measured as a delta | not measured as a delta |
 
 Over 15 min, nothing grows: memory, fds and threads stay flat. There is no leak or unbounded growth (the four `History` buffers are capped at 60 samples).
 
@@ -24,24 +24,29 @@ The `com.leds.helper` column is a pre-rename development build that exists only 
 
 Issues worth acting on:
 
-1. **The app wakes up far more often than the 5 s timer needs.** About 150 idle wakeups per second suggests something besides the monitor `Timer` is waking the app, possibly menu bar label redraws or observation churn. The cause is not yet confirmed and needs Instruments.
+1. **Correction: wakeups are not a problem.** An earlier version of this report read the cumulative `IDLEW` counter as a per-interval count and claimed ~150 wakeups/s. The real rate is ~0.1/s.
 2. **Peak footprint is 129 MB, against a 35 MB steady state.** Memory is released afterwards, but the spike, likely from a disk-cleanup scan or a Settings/popover render (unverified), is 3.7× the baseline.
 
 ## Improvement plan
 
 | # | Change | Expected gain | Effort | Door |
 |---|---|---|---|---|
-| 2 | Profile wakeups with Instruments (Time Profiler + "Energy Log"): run `xctrace record --template 'Activity Monitor' --attach <pid> --time-limit 5m`. Then make the menu bar label diff its text and re-render only on change; check that no `TimelineView` or animation runs while idle | Target < 5 wakeups/s idle | M | Two-way |
-| 3 | Raise `Timer.tolerance` from 10 % to 50 % of the interval (≥ 1 s), so the OS can coalesce timers | Fewer CPU wakeups, better energy impact | S | Two-way |
+| 2 | Reduce the cost of redrawing the menu bar label. In a 60 s run of c76eef7 the main thread used 0.66 s of 0.99 s CPU, and its sampled stacks include `ImageRenderer` and `NSStatusItem` replicant updates | Not yet estimated | M | Two-way |
+| 3 | Done in 4649e41, but its reason (the ~150 wakeups/s) was a misreading. A 50 % tolerance allows a tick up to 2.5 s late at 5 s; consider restoring 10 % | None measured | S | Two-way |
 | 4 | Pause the process sampler (and helper `PROCS` calls) on `NSWorkspace.screensDidSleep` and lid closed; resume on wake | Saves 0 CPU while the screen is off | S | Two-way |
 | 5 | Make the background process read adaptive: 10 s → 30 s while the popover is closed (the 1 s rate stays when detailed) | About 3× fewer proc_pidinfo sweeps of all PIDs | S | Two-way |
 | 6 | Find the source of the 129 MB peak: run `MallocStackLogging=1` plus `memgraph` during a disk scan or Settings open, then stream `DiskCleaner` sizes instead of collecting them | Peak ≤ 60 MB | M | Two-way |
 | 7 | Soak test in CI or locally: run the self-test (`scripts/uitest.sh`) for 1 h on a fake system at a 1 s interval, and assert that footprint and fd deltas stay under thresholds (e.g. +5 MB, +0 fds) | Catches regressions before release | M | Two-way |
 | 8 | `HelperSocket` client: reuse one persistent connection instead of connect-per-call for `FANS`/`PROCS` at 1 s refresh | Fewer syscalls and helper dispatches | M | Two-way (protocol change; version gate) |
 
-Order: 3 → 2 → 4/5 → 6 → 7 → 8. Item 3 is a one-line change with a measurable win. Item 2 has the biggest potential gain but needs a diagnosis first.
+Order: 2 → 4 → 6 → 7. Item 8 was dropped: connect plus PING takes 0.12 ms.
 
 ## When to change the plan
 
-- If Instruments shows the wakeups come from AppKit's status item itself (unavoidable), drop item 2's target to the system baseline (~20–40/s for comparable menu bar apps) and lower its priority.
 - If users mostly run a 1 s refresh, items 5 and 8 move ahead of 6.
+
+## Follow-up: 2026-12-22, build c76eef7
+
+- After the popover was opened and closed, no HID reads appeared in a 40 s sample. The previous build still did them with the popover closed.
+- CPU with no sampler attached: 2.05 s in 120 s (1.7 %), then 0.99 s in 60 s (1.65 %). Builds before the fix measured 1.9–2.1 %, so the gain is small.
+- `sample` counts wall time, including waits on the kernel and helper. Its per-source milliseconds are not CPU time.
