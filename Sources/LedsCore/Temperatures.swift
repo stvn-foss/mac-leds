@@ -83,22 +83,37 @@ public final class TemperatureReader: @unchecked Sendable {
             || name.localizedCaseInsensitiveContains("battery")
     }
 
-    public func read(includeAllSensors: Bool) -> TemperatureReading {
+    /// - Parameter groups: groups to read; nil reads every group. Each SMC key
+    ///   and HID sensor is a kernel round trip (79 CPU/GPU keys on an M3 Pro),
+    ///   so skipping groups nobody is looking at is the main saving per tick.
+    ///   `includeAllSensors` overrides it.
+    public func read(includeAllSensors: Bool, groups: Set<TemperatureGroup>? = nil) -> TemperatureReading {
         var r = TemperatureReading()
+        let want: (TemperatureGroup) -> Bool = { includeAllSensors || groups?.contains($0) ?? true }
         if let smc {
-            let cpu = cpuKeys.compactMap { Self.valid(smc.readDouble($0)) }
-            r.groups[.cpu] = Self.mean(cpu)
-            r.cpuMax = cpu.max()
-            r.groups[.gpu] = Self.mean(gpuKeys.compactMap { Self.valid(smc.readDouble($0)) })
-            r.groups[.battery] = Self.valid(smc.readDouble("TB0T"))
+            if want(.cpu) {
+                let cpu = cpuKeys.compactMap { Self.valid(smc.readDouble($0)) }
+                r.groups[.cpu] = Self.mean(cpu)
+                r.cpuMax = cpu.max()
+            }
+            if want(.gpu) {
+                r.groups[.gpu] = Self.mean(gpuKeys.compactMap { Self.valid(smc.readDouble($0)) })
+            }
+            if want(.battery) {
+                r.groups[.battery] = Self.valid(smc.readDouble("TB0T"))
+            }
             if includeAllSensors {
                 for key in allTempKeys {
                     if let v = Self.valid(smc.readDouble(key)) { r.sensors.append(("SMC \(key)", v)) }
                 }
             }
         }
-        if let hid {
-            let values = includeAllSensors ? hid.read() : hid.read(where: Self.isSummarySensor)
+        if let hid, want(.soc) || want(.ssd) || want(.battery) {
+            let values = includeAllSensors ? hid.read() : hid.read(where: { name in
+                (want(.soc) && name.hasPrefix("PMU tdie"))
+                    || (want(.ssd) && name.localizedCaseInsensitiveContains("NAND"))
+                    || (want(.battery) && name.localizedCaseInsensitiveContains("battery"))
+            })
             let dies = values.filter { $0.key.hasPrefix("PMU tdie") }.map(\.value)
             r.groups[.soc] = dies.max()
             if let nand = values.first(where: { $0.key.localizedCaseInsensitiveContains("NAND") })?.value {

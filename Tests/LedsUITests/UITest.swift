@@ -112,6 +112,7 @@ enum UITest {
                 return
             }
 
+            await dropdownMountsOnlyWhileOpen(model: model)
             await menuBarLabelUpdates(model: model)
             if model.helper.isReady {
                 await dropdownFans(popover, model: model)
@@ -250,6 +251,25 @@ enum UITest {
         let latest = MenuBarSnapshot(model: model)
         report(first != nil && changes >= 2, "menu bar label updates",
                "image changed \(changes)× in 16 s; CPU \(firstValues.cpu ?? "-") → \(latest.cpu ?? "-"), ↓ \(firstValues.down ?? "-") → \(latest.down ?? "-")")
+    }
+
+    /// Hosts the MenuBarExtra content in a window and orders it in and out as
+    /// the panel does. The real panel cannot be opened from here: macOS draws
+    /// the status item in another process and ignores synthetic clicks.
+    private static func dropdownMountsOnlyWhileOpen(model: AppModel) async {
+        let state = DropdownState.shared
+        let w = show(DropdownContent().environment(model), title: "UITest Dropdown Panel", at: NSPoint(x: 900, y: 80))
+        func hasContent() -> Bool { find(w, role: "AXButton", "Quit Mac Leds") != nil }
+        let first = await wait(3) { state.panel === w && hasContent() }
+        w.orderOut(nil)
+        let closed = await wait(3) { !state.isOpen }
+        w.orderFrontRegardless()
+        let reopened = await wait(3) { state.isOpen && hasContent() }
+        let allGroups = await wait(3) { model.monitor.temperatures.groups[.battery] != nil }
+        w.orderOut(nil)
+        let closedAgain = await wait(3) { !state.isOpen }
+        report(first && closed && reopened && allGroups && closedAgain, "dropdown content is mounted only while open",
+               "first \(first), closed \(closed), reopened \(reopened), all groups \(allGroups), closed again \(closedAgain)")
     }
 
     /// Pressing the gear must hide the dropdown and put Settings in front.

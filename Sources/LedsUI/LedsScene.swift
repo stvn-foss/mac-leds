@@ -11,7 +11,7 @@ public struct LedsScene: Scene {
 
     public var body: some Scene {
         MenuBarExtra {
-            PopoverView()
+            DropdownContent()
                 .environment(model)
         } label: {
             MenuBarLabel(model: model)
@@ -32,6 +32,7 @@ public struct LedsScene: Scene {
 @MainActor
 open class LedsAppDelegate: NSObject, NSApplicationDelegate {
     public private(set) lazy var model: AppModel = makeModel()
+    private var windowObservers: [NSObjectProtocol] = []
 
     /// The model to run; the app uses the user's settings and hardware.
     open func makeModel() -> AppModel { AppModel() }
@@ -43,6 +44,23 @@ open class LedsAppDelegate: NSObject, NSApplicationDelegate {
     open func willExit() {}
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
+        model.monitor.visibleViews = {
+            (DropdownState.shared.panel?.isVisible ?? false, SettingsPresenter.settingsWindow?.isVisible ?? false)
+        }
+        // Neither panel reliably fires onAppear on reopen; sample as soon as
+        // one becomes visible so it never shows groups skipped while closed.
+        let events = [NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeKeyNotification]
+        windowObservers = events.map { event in
+            NotificationCenter.default.addObserver(forName: event, object: nil, queue: .main) { [weak self] note in
+                guard let window = note.object as? NSWindow else { return }
+                MainActor.assumeIsolated {
+                    let isPanel = window === DropdownState.shared.panel
+                    if isPanel { DropdownState.shared.panelVisibilityChanged() }
+                    guard window.isVisible, isPanel || window === SettingsPresenter.settingsWindow else { return }
+                    self?.model.monitor.refreshNow()
+                }
+            }
+        }
         model.start()
         didStart()
     }

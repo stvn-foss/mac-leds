@@ -38,8 +38,6 @@ struct ProcessesSection: View {
             .buttonStyle(.link)
             .font(.system(size: 10))
         }
-        .onAppear { model.monitor.detailedProcesses = true }
-        .onDisappear { model.monitor.detailedProcesses = false }
     }
 
     private func sortButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {

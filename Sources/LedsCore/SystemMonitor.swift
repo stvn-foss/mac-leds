@@ -17,15 +17,16 @@ public final class SystemMonitor {
     /// Per-app usage, busiest first.
     public private(set) var apps: [AppUsage] = []
 
-    /// True while the popover shows the process list: processes are then
-    /// read every tick instead of every `backgroundProcessInterval`.
+    /// Forces process reads every tick instead of every
+    /// `backgroundProcessInterval` (offscreen snapshots). An open popover,
+    /// reported by `visibleViews`, does the same.
     public var detailedProcesses = false
     /// True when the last process list came from the root helper and so
     /// includes other users' processes.
     public private(set) var processesIncludeSystem = false
     /// Reads processes through the root helper; set while the helper is ready.
     @ObservationIgnored public var processSource: (@Sendable () -> [ProcessRaw]?)?
-    @ObservationIgnored public var backgroundProcessInterval: TimeInterval = 10
+    @ObservationIgnored public var backgroundProcessInterval: TimeInterval = 30
 
     public private(set) var cpuHistory = History()
     public private(set) var memoryHistory = History()
@@ -34,6 +35,22 @@ public final class SystemMonitor {
 
     /// The Sensors tab needs every sensor; the menu bar only needs groups.
     public var includeAllSensors = false
+    /// Groups read while no full view is open (menu bar item, automation);
+    /// nil reads every group.
+    @ObservationIgnored public var temperatureGroups: Set<TemperatureGroup>?
+    /// Reads every group regardless of open windows (offscreen snapshots).
+    @ObservationIgnored public var forceFullTemperatures = false
+    /// Which full views are on screen, asked every tick. Window visibility is
+    /// used instead of onAppear/onDisappear because a MenuBarExtra(.window)
+    /// panel keeps its content alive when closed, so onDisappear never fires
+    /// and the full-cost mode would stay on for the life of the app.
+    @ObservationIgnored public var visibleViews: (@MainActor () -> (popover: Bool, settings: Bool))?
+
+    /// Samples now instead of at the next tick, so a view that just opened
+    /// does not show blanks for up to one interval.
+    public func refreshNow() {
+        if timer != nil { tick() }
+    }
 
     /// Replaces the SMC as the source of fan readings (fake-system runs).
     @ObservationIgnored public var fanSource: (@Sendable () -> [FanInfo])?
@@ -68,10 +85,11 @@ public final class SystemMonitor {
     public func start(interval: Double) {
         timer?.invalidate()
         tick()
-        let t = Timer(timeInterval: max(0.5, interval), repeats: true) { [weak self] _ in
+        let period = max(0.5, interval)
+        let t = Timer(timeInterval: period, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
-        t.tolerance = interval * 0.1
+        t.tolerance = period * 0.1
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -85,13 +103,17 @@ public final class SystemMonitor {
         guard !inFlight else { return }
         inFlight = true
         let includeAll = includeAllSensors
+        let visible = visibleViews?() ?? (popover: false, settings: false)
+        let fullTemperatures = forceFullTemperatures || visible.popover || visible.settings
+        let groups = fullTemperatures ? nil : temperatureGroups
+        let detailed = detailedProcesses || visible.popover
         let smc = smc
         let fanSource = fanSource
         let reader = temperatureReader
         let cpuSampler = cpuSampler, memorySampler = memorySampler
         let diskSampler = diskSampler, networkSampler = networkSampler
         let now = Date()
-        let readProcesses = detailedProcesses || now.timeIntervalSince(lastProcessSample) >= backgroundProcessInterval
+        let readProcesses = detailed || now.timeIntervalSince(lastProcessSample) >= backgroundProcessInterval
         if readProcesses { lastProcessSample = now }
         let processSampler = processSampler
         let processSource = processSource
@@ -100,7 +122,7 @@ public final class SystemMonitor {
             let memory = memorySampler.sample()
             let disk = diskSampler.sample()
             let network = networkSampler.sample()
-            let temps = reader?.read(includeAllSensors: includeAll) ?? TemperatureReading()
+            let temps = reader?.read(includeAllSensors: includeAll, groups: groups) ?? TemperatureReading()
             let fans = fanSource?() ?? smc?.fans() ?? []
             let rooted = readProcesses ? processSource?() : nil
             let apps = readProcesses ? processSampler.sample(processes: rooted) : nil

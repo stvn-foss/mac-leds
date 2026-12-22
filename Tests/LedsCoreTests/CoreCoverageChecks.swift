@@ -522,6 +522,17 @@ func runCoreCoverageChecks() {
             && summary.sensors.isEmpty
             && full.sensors.map(\.name) == ["gas gauge battery", "NAND CH0 temp", "PMU tdev1", "PMU tdie1", "PMU tdie2", "SMC TB0T"]
     }
+    check("reader limited to groups reads only those groups") {
+        let k = FakeSMCKernel()
+        k.set("#KEY", "ui32", ui32Bytes(1))
+        k.set("TB0T", "flt ", fltBytes(30))
+        let hid = fakeHID(
+            services: ["PMU tdie1", "NAND CH0 temp", "gas gauge battery"],
+            readings: ["PMU tdie1": 45, "NAND CH0 temp": 38, "gas gauge battery": 31]
+        )
+        let r = TemperatureReader(smc: k.smc(), hid: hid).read(includeAllSensors: false, groups: [.ssd])
+        return r.groups == [.ssd: 38] && r.cpuMax == nil
+    }
     check("reader leaves SSD and battery unset when HID lacks them") {
         let r = TemperatureReader(smc: nil, hid: fakeHID(services: ["PMU tdie1"], readings: ["PMU tdie1": 45]))
             .read(includeAllSensors: false)
