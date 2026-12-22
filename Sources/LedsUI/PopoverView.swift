@@ -27,9 +27,8 @@ public struct PopoverView: View {
         })
         .onAppear {
             model.helper.refresh()
-            model.monitor.beginFullTemperatures()
+            model.monitor.refreshNow()
         }
-        .onDisappear { model.monitor.endFullTemperatures() }
     }
 
     private var header: some View {

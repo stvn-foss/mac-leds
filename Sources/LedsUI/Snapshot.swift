@@ -18,7 +18,7 @@ public enum Snapshot {
         // Offscreen renders never fire onAppear; sample processes every
         // tick so the top-consumers list has CPU deltas by render time.
         model.monitor.detailedProcesses = true
-        model.monitor.beginFullTemperatures()
+        model.monitor.forceFullTemperatures = true
         Task { @MainActor in
             await model.diskCleaner.scan()
             try? await Task.sleep(for: .seconds(4))

@@ -32,6 +32,7 @@ public struct LedsScene: Scene {
 @MainActor
 open class LedsAppDelegate: NSObject, NSApplicationDelegate {
     public private(set) lazy var model: AppModel = makeModel()
+    private var occlusionObserver: NSObjectProtocol?
 
     /// The model to run; the app uses the user's settings and hardware.
     open func makeModel() -> AppModel { AppModel() }
@@ -43,6 +44,19 @@ open class LedsAppDelegate: NSObject, NSApplicationDelegate {
     open func willExit() {}
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
+        model.monitor.visibleViews = {
+            (SettingsPresenter.dropdownWindow?.isVisible ?? false, SettingsPresenter.settingsWindow?.isVisible ?? false)
+        }
+        // Neither panel reliably fires onAppear on reopen; sample as soon as
+        // one becomes visible so it never shows groups skipped while closed.
+        occlusionObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let window = note.object as? NSWindow, window.occlusionState.contains(.visible),
+                  window === SettingsPresenter.dropdownWindow || window === SettingsPresenter.settingsWindow
+            else { return }
+            MainActor.assumeIsolated { self?.model.monitor.refreshNow() }
+        }
         model.start()
         didStart()
     }
