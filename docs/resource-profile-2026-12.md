@@ -34,7 +34,7 @@ Issues worth acting on:
 | 2 | Done: `DropdownContent` mounts the popover only while it is open. The closed popover, not the menu bar label, was the main redraw cost | 59 → 21 ms CPU per tick (benchmark below) | M | Two-way |
 | 3 | Tried and reverted. The 50 % tolerance rested on the misread wakeup counter and allowed ticks up to 2.5 s late | None | S | Two-way |
 | 4 | Pause the process sampler (and helper `PROCS` calls) on `NSWorkspace.screensDidSleep` and lid closed; resume on wake | Saves 0 CPU while the screen is off | S | Two-way |
-| 5 | Make the background process read adaptive: 10 s → 30 s while the popover is closed (the 1 s rate stays when detailed) | About 3× fewer proc_pidinfo sweeps of all PIDs | S | Two-way |
+| 5 | Done in 69c0c9b: background process reads every 30 s instead of 10 s while the popover is closed (every tick while open) | About 3× fewer proc_pidinfo sweeps of all PIDs | S | Two-way |
 | 6 | Find the source of the 129 MB peak: run `MallocStackLogging=1` plus `memgraph` during a disk scan or Settings open, then stream `DiskCleaner` sizes instead of collecting them | Peak ≤ 60 MB | M | Two-way |
 | 7 | Soak test in CI or locally: run the self-test (`scripts/uitest.sh`) for 1 h on a fake system at a 1 s interval, and assert that footprint and fd deltas stay under thresholds (e.g. +5 MB, +0 fds) | Catches regressions before release | M | Two-way |
 | 8 | `HelperSocket` client: reuse one persistent connection instead of connect-per-call for `FANS`/`PROCS` at 1 s refresh | Fewer syscalls and helper dispatches | M | Two-way (protocol change; version gate) |
