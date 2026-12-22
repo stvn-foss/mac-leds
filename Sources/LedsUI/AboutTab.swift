@@ -22,7 +22,7 @@ struct AboutTab: View {
             Text("by \(Self.author)")
             Text(copyright).foregroundStyle(.secondary)
             Link(Self.repository.absoluteString, destination: Self.repository)
-            Text("Source-available under PolyForm Shield 1.0.0")
+            Text("Open source under the MIT License")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding()

@@ -1,6 +1,6 @@
 # Trademark Policy
 
-The name "Leds", the Leds icon and the Leds logo are trademarks of SupremeTech. The code license in [LICENSE](LICENSE) (PolyForm Shield 1.0.0) does not grant any right to use these trademarks.
+The name "Leds", the Leds icon and the Leds logo are trademarks of SupremeTech. The code license in [LICENSE](LICENSE) (MIT) does not grant any right to use these trademarks.
 
 ## Forks and modified versions
 

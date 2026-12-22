@@ -250,10 +250,6 @@ Installs `/Library/PrivilegedHelperTools/stvn.foss.leds.helper` and `/Library/La
 
 ## License
 
-Source-available under the [PolyForm Shield License 1.0.0](LICENSE), not OSI-approved open source.
+[MIT](LICENSE), from version 1.1.2. Versions 1.1.1 and earlier were released under the PolyForm Shield License 1.0.0.
 
-- Allowed: personal use and internal use within an organization.
-- Not allowed without written permission: building a competing product, or redistributing the app (modified or not).
-- Commercial license or redistribution: foss@supremetech.vn.
-
-The name, icon and logo are covered by the [trademark policy](TRADEMARKS.md).
+The name, icon and logo are not covered by the MIT license; see the [trademark policy](TRADEMARKS.md).
