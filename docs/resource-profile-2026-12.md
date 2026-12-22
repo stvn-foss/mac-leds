@@ -61,3 +61,15 @@ Release build, fake helper and fans, 1 s interval, hidden window, alternating 11
 | Unmounted while hidden (new behaviour) | 20.3 ms, 22.4 ms |
 
 This hosts the content in a test window. The real menu bar panel still needs a manual check, because macOS draws the status item in another process and ignores synthetic clicks.
+
+### Installed app, build ad125cc
+
+Popover opened and closed first, then left closed, at the 5 s interval. No sampler attached during the CPU runs.
+
+| Metric | c76eef7 (before) | ad125cc (after) |
+|---|---|---|
+| CPU over 60 s | 1.02 s (1.7 %) | 0.51 s (0.85 %) |
+| Main thread share | ~0.66 s | ~0.15 s |
+| Popover views in a 15 s sample | present | none |
+
+Footprint read 126 MB just after the popover was used and 34 MB within a minute, held for the next 50 s; 72 MB of graphics memory was then listed as reclaimable. `leaks` reports 0. The app had been up under 3 minutes, so a long-run check is still open: the previous build read 69 MB after 80 minutes.
