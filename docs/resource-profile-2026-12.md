@@ -31,15 +31,15 @@ Issues worth acting on:
 
 | # | Change | Expected gain | Effort | Door |
 |---|---|---|---|---|
-| 2 | Reduce the cost of redrawing the menu bar label. In a 60 s run of c76eef7 the main thread used 0.66 s of 0.99 s CPU, and its sampled stacks include `ImageRenderer` and `NSStatusItem` replicant updates | Not yet estimated | M | Two-way |
-| 3 | Done in 4649e41, but its reason (the ~150 wakeups/s) was a misreading. A 50 % tolerance allows a tick up to 2.5 s late at 5 s; consider restoring 10 % | None measured | S | Two-way |
+| 2 | Done: `DropdownContent` mounts the popover only while it is open. The closed popover, not the menu bar label, was the main redraw cost | 59 → 21 ms CPU per tick (benchmark below) | M | Two-way |
+| 3 | Tried and reverted. The 50 % tolerance rested on the misread wakeup counter and allowed ticks up to 2.5 s late | None | S | Two-way |
 | 4 | Pause the process sampler (and helper `PROCS` calls) on `NSWorkspace.screensDidSleep` and lid closed; resume on wake | Saves 0 CPU while the screen is off | S | Two-way |
 | 5 | Make the background process read adaptive: 10 s → 30 s while the popover is closed (the 1 s rate stays when detailed) | About 3× fewer proc_pidinfo sweeps of all PIDs | S | Two-way |
 | 6 | Find the source of the 129 MB peak: run `MallocStackLogging=1` plus `memgraph` during a disk scan or Settings open, then stream `DiskCleaner` sizes instead of collecting them | Peak ≤ 60 MB | M | Two-way |
 | 7 | Soak test in CI or locally: run the self-test (`scripts/uitest.sh`) for 1 h on a fake system at a 1 s interval, and assert that footprint and fd deltas stay under thresholds (e.g. +5 MB, +0 fds) | Catches regressions before release | M | Two-way |
 | 8 | `HelperSocket` client: reuse one persistent connection instead of connect-per-call for `FANS`/`PROCS` at 1 s refresh | Fewer syscalls and helper dispatches | M | Two-way (protocol change; version gate) |
 
-Order: 2 → 4 → 6 → 7. Item 8 was dropped: connect plus PING takes 0.12 ms.
+Remaining order: 4 → 6 → 7. Item 8 was dropped: connect plus PING takes 0.12 ms.
 
 ## When to change the plan
 
@@ -50,3 +50,14 @@ Order: 2 → 4 → 6 → 7. Item 8 was dropped: connect plus PING takes 0.12 ms.
 - After the popover was opened and closed, no HID reads appeared in a 40 s sample. The previous build still did them with the popover closed.
 - CPU with no sampler attached: 2.05 s in 120 s (1.7 %), then 0.99 s in 60 s (1.65 %). Builds before the fix measured 1.9–2.1 %, so the gain is small.
 - `sample` counts wall time, including waits on the kernel and helper. Its per-source milliseconds are not CPU time.
+
+### Closed-dropdown benchmark
+
+Release build, fake helper and fans, 1 s interval, hidden window, alternating 11 s runs in one process:
+
+| Dropdown content | CPU per tick |
+|---|---|
+| Mounted while hidden (old behaviour) | 55.2 ms, 62.7 ms |
+| Unmounted while hidden (new behaviour) | 20.3 ms, 22.4 ms |
+
+This hosts the content in a test window. The real menu bar panel still needs a manual check, because macOS draws the status item in another process and ignores synthetic clicks.
