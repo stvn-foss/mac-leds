@@ -89,9 +89,7 @@ public final class SystemMonitor {
         let t = Timer(timeInterval: period, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
-        // Wide tolerance lets the OS coalesce this wakeup with others; sample
-        // timing jitter is invisible in a menu bar readout.
-        t.tolerance = period * 0.5
+        t.tolerance = period * 0.1
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
