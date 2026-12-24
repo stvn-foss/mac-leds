@@ -152,8 +152,8 @@ func runPreferencesChecks() {
             && CleanupAge.allCases.map(\.label) == ["Clean everything", "Unmodified for 3 days", "Unmodified for 1 week",
                                                     "Unmodified for 2 weeks", "Unmodified for 1 month"]
     }
-    check("CleanupCategory takes an age everywhere except Docker and Trash") {
-        CleanupCategory.allCases.filter { !$0.supportsMinimumAge } == [.docker, .trash]
+    check("CleanupCategory takes an age everywhere except Docker, pnpm and Trash") {
+        CleanupCategory.allCases.filter { !$0.supportsMinimumAge } == [.docker, .pnpm, .trash]
     }
     check("CleanupCategory directories under the home folder") {
         unsetenv("LEDS_CLEANUP_ROOT")
@@ -161,6 +161,7 @@ func runPreferencesChecks() {
         let dirs = CleanupCategory.allCases.flatMap(\.directories).map(\.path)
         return CleanupCategory.overrideRoot == nil && CleanupCategory.docker.directories.isEmpty
             && CleanupCategory.temporary.directories == [URL(fileURLWithPath: NSTemporaryDirectory())]
+            && CleanupCategory.pnpm.directories.isEmpty
             && dirs.filter { !$0.hasPrefix(home) } == [URL(fileURLWithPath: NSTemporaryDirectory()).path]
             && CleanupCategory.xcode.directories.count == 3
     }
