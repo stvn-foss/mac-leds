@@ -33,13 +33,14 @@ enum UITest {
         return condition()
     }
 
-    private static func show<V: View>(_ view: V, title: String, at origin: NSPoint) -> NSWindow {
+    private static func show<V: View>(_ view: V, title: String, at origin: NSPoint, autoSize: Bool = true) -> NSWindow {
         let host = NSHostingView(rootView: view)
         let window = NSWindow(contentRect: NSRect(origin: origin, size: host.fittingSize),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.title = title
         window.contentView = host
         window.setContentSize(host.fittingSize)
+        if !autoSize { host.sizingOptions = [] }
         window.orderFrontRegardless()
         windows.append(window)
         return window
@@ -113,6 +114,7 @@ enum UITest {
             }
 
             await dropdownMountsOnlyWhileOpen(model: model)
+            await dropdownShrinksAfterCollapse(model: model)
             await menuBarLabelUpdates(model: model)
             if model.helper.isReady {
                 await dropdownFans(popover, model: model)
@@ -270,6 +272,26 @@ enum UITest {
         let closedAgain = await wait(3) { !state.isOpen }
         report(first && closed && reopened && allGroups && closedAgain, "dropdown content is mounted only while open",
                "first \(first), closed \(closed), reopened \(reopened), all groups \(allGroups), closed again \(closedAgain)")
+    }
+
+    /// The panel must follow its content back down when "Clean disk" collapses.
+    /// Automatic window sizing is off, as the real panel does not shrink itself.
+    private static func dropdownShrinksAfterCollapse(model: AppModel) async {
+        let state = DropdownState.shared
+        let w = show(DropdownContent().environment(model), title: "UITest Dropdown Resize", at: NSPoint(x: 900, y: 80), autoSize: false)
+        _ = await wait(3) { state.panel === w && state.isOpen }
+        try? await Task.sleep(for: .seconds(1))
+        let before = w.frame
+        model.showCleanupInPopover = true
+        let grew = await wait(3) { w.frame.height > before.height + 40 }
+        let expanded = w.frame
+        model.showCleanupInPopover = false
+        let shrank = await wait(3) { abs(w.frame.height - before.height) < 2 }
+        let after = w.frame
+        w.orderOut(nil)
+        _ = await wait(3) { !state.isOpen }
+        report(grew && shrank && abs(after.maxY - expanded.maxY) < 2, "dropdown shrinks after collapsing Clean disk",
+               "height \(before.height) → \(expanded.height) → \(after.height); top \(expanded.maxY) → \(after.maxY)")
     }
 
     /// Pressing the gear must hide the dropdown and put Settings in front.
